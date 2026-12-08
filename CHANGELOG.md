@@ -4,6 +4,13 @@ All notable changes to the Vibooks Agent Plugin are documented here.
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-08
+
+- Bundles the Vibooks skill 1.6.4:
+  - When `vibooks-cli` cannot run on a computer (for example Windows Smart App Control blocks `vibooks-cli.exe`), the agent calls the Vibooks local API directly and never asks the person to turn off a security control.
+  - The agent loads the saved local token inside each command and never shows it.
+  - The plugin's MCP tools also need `vibooks-cli`, so on such a computer the agent uses direct calls and keeps the plugin's write rule: it writes only what the person authorized.
+
 ## [0.8.4] - 2026-11-24
 
 - Bundles the Vibooks skill 1.6.3 for App 1.6.5:

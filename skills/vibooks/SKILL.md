@@ -16,7 +16,7 @@ description: >
   AI-assisted Vibooks bookkeeping against original source evidence in a clean
   review workspace without reusing prior extraction artifacts.
 metadata:
-  skill_version: 1.6.3
+  skill_version: 1.6.4
   source_repo: vibooks-ai/skills
   update_check: https://vibooks.ai/skills/manifest.json
   install_command: npx skills add vibooks-ai/skills --skill vibooks -g
@@ -128,8 +128,8 @@ Before a public catalog check, look for the metadata-only cache at:
 - other systems: `${XDG_CONFIG_HOME:-~/.config}/vibooks/update-check.json`
 
 This file is only a best-effort optimization. The official HTTPS catalogs
-remain authoritative. Never read, rewrite, or merge the adjacent
-`vibooks-agent.env` file, and never store tokens, credentials, customer or book
+remain authoritative. Never rewrite or merge the adjacent `vibooks-agent.env`
+file or read it for update checks, and never store tokens, credentials, customer or book
 identifiers, accounting data, arbitrary response fields, or other local paths
 in `update-check.json`.
 
@@ -306,6 +306,10 @@ direct mutation of Vibooks storage.
 - before a later write, verify that the active company and book still match the
   remembered choice; stop and ask before switching or writing to a mismatch
 - start with `vibooks-cli doctor --json`
+- if `vibooks-cli` cannot run on the computer (for example Windows Smart App
+  Control blocks it), never ask the person to weaken a security control; call
+  the local API directly as the install/access reference's "When `vibooks-cli`
+  cannot run" says
 - if local loopback reachability is being checked from an agent sandbox or
   restricted execution environment, treat in-sandbox localhost failures as
   untrusted until the same check is rerun with the installed `vibooks-cli` in

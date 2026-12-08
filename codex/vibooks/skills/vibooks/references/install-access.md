@@ -6,7 +6,7 @@
 - App package and CLI roles
 - Install or reuse Vibooks
 - Confirm local desktop startup
-- Install `vibooks-cli`
+- Install `vibooks-cli`, and what to do when it cannot run
 - Connection and secret handling, tokens and approvals
 - Backup, restore and deletion
 - Statutory exports
@@ -260,10 +260,92 @@ Preferred install order:
 2. on macOS, prefer Homebrew:
    `brew install vibooks-ai/tap/vibooks-cli`
 3. otherwise, install the official standalone CLI binary from the `cli` section
-   of `https://vibooks.ai/downloads.json`, which points to the current signed
+   of `https://vibooks.ai/downloads.json`, which points to the current official
    binaries under `https://downloads.vibooks.ai/downloads/latest/cli`
 
 Do not use `npx` as the primary install path for `vibooks-cli`.
+
+### When `vibooks-cli` cannot run
+
+Use this only when the official `vibooks-cli` cannot run on the computer, for
+example when Windows Smart App Control blocks `vibooks-cli.exe`. Never ask the
+person to turn off Smart App Control or any other security control to run the
+CLI; it protects their computer.
+
+`vibooks-cli` is a client of the same local API, so call that API directly
+instead. Direct calls change only the transport: every other rule in this
+skill still applies.
+
+1. Keep the Vibooks desktop app running.
+2. Load the connection from the token file the desktop saves for agents, inside
+   each command that needs it, without showing the token:
+   - Windows: `%APPDATA%\vibooks\vibooks-agent.env`
+   - macOS and Linux: `${XDG_CONFIG_HOME:-~/.config}/vibooks/vibooks-agent.env`
+
+   The file holds `VIBOOKS_BASE_URL=` and `VIBOOKS_TOKEN=` lines; strip
+   surrounding quotes. Never display the file or the token: do not `type`,
+   `cat` or `Get-Content` the file into output, never write the token's value
+   into a command, a file or chat, and send it only to that file's
+   `VIBOOKS_BASE_URL`. In Windows PowerShell, for example:
+
+   ```powershell
+   $vb = @{}; Get-Content "$env:APPDATA\vibooks\vibooks-agent.env" | ForEach-Object { if ($_ -match '^(VIBOOKS_BASE_URL|VIBOOKS_TOKEN)=(.*)$') { $vb[$Matches[1]] = $Matches[2].Trim().Trim('"', "'") } }
+   curl.exe -sS -w "`n%{http_code}`n" "$($vb.VIBOOKS_BASE_URL)/api/settings/tokens/current" -H "Authorization: Bearer $($vb.VIBOOKS_TOKEN)" -H "X-Vibooks-Client-Protocol: 2" -H "X-Agent-Id: <your client name>"
+   ```
+
+   In Git Bash (or another POSIX shell), load it with
+   `t=$(sed -n 's/^VIBOOKS_TOKEN=//p' "$APPDATA/vibooks/vibooks-agent.env" | tr -d "\"'")`
+   (and `VIBOOKS_BASE_URL` the same way); never `source` the file. Never add
+   `-v`, `--trace` or `--trace-ascii`: they print the `Authorization` header.
+
+   If the file or its token is missing, or the API answers `UNAUTHORIZED`, ask
+   the person to quit and reopen Vibooks (the desktop saves a fresh local
+   token when it starts), then load the file again. If it is still missing,
+   stop. Never ask the person for a token in chat.
+3. On Windows, use `curl.exe` (type `curl.exe`: in Windows PowerShell `curl` is
+   an alias for `Invoke-WebRequest`). Do not pass `-f`, so a refusal's JSON
+   body stays visible. Write each JSON body to its own file in the temp folder
+   as UTF-8 without BOM, for example
+   `$bf = "$env:TEMP\vibooks-body-$([guid]::NewGuid()).json"` and
+   `[IO.File]::WriteAllText($bf, $json)` (Windows PowerShell's `>` and
+   `Out-File` write UTF-16), send it with `--data-binary "@$bf"`, and delete
+   it afterwards.
+   Build `$json` with `ConvertTo-Json -Depth 20` (the default depth flattens
+   document lines) or a single-quoted here-string, and make each new
+   `Idempotency-Key` with `[guid]::NewGuid()`.
+4. Send `Authorization: Bearer <token>`, `X-Vibooks-Client-Protocol: 2` and an
+   `X-Agent-Id` label with every request (`GET /api/health` and
+   `GET /api/discovery` answer without them). Each write also needs
+   `Idempotency-Key` (a new value per write; reuse it only to retry that same
+   write) and `Content-Type: application/json`. A
+   `426 CLIENT_PROTOCOL_UPGRADE_REQUIRED` means the protocol header is missing
+   or wrong; if `required_client_protocol` in `GET /api/discovery` is not `2`,
+   stop and ask the person to update Vibooks and this skill.
+5. In place of CLI commands:
+   - `doctor`: `GET /api/health` (reachable, version), then
+     `GET /api/settings/tokens/current` (the token works; its principal and
+     whether it can approve), `GET /api/entitlements`, `GET /v1/books`, and
+     `GET /v1/books/{book_id}/tasks` for each book you will work in (see
+     "Open Tasks In Each Book" in the skill)
+   - `ops`, `describe` and `schema`: `GET /api/discovery` and its
+     `learn_how_to_call`, then `GET /v1/describe?route=<path>&method=<METHOD>`
+     and `GET /v1/schemas/<name>`; prefer them to the full `GET /v1/openapi`
+   - any other command: the API operation it stands for, found the same way;
+     read an operation's required fields before calling it
+   - commands the person runs or that have no API (`license activate`,
+     `license activations`, `license release-device`, `desktop configure`,
+     `desktop start`, `auth export-session`, `--as-person`): have the person
+     use the Vibooks desktop app instead, such as its License page. Never ask
+     for a license key and never edit Vibooks state files to imitate them
+6. When a write answers `CONFIRMATION_REQUIRED` or `CONFIRMATION_STALE`, stop
+   and ask the person exactly as with the CLI (see "Approvals and the person's
+   go-ahead"); after `needs_other_person`, leave the request pending and do
+   not retry.
+
+The Vibooks agent plugin's MCP tools run `vibooks-cli`, so they fail the same
+way on that computer. When you call the API directly in plugin mode, keep the
+plugin's write rule: make a write only when the person has authorized that
+write, and keep read-only workflows, such as reviewing books, to `GET` calls.
 
 ## Check Whether A Newer Official Build Exists
 
@@ -636,8 +718,9 @@ Switch to Light only after the person says yes, as a lowering above.
 
 - identity is the token's principal; Vibooks ignores an `X-Principal-Id`
   header, and `vibooks-cli` no longer sends one
-- never ask for, read or print anyone's token, and never open
-  `vibooks-person.env`
+- never ask for or print anyone's token, read a token only to load the saved
+  agent token without showing it (see "When `vibooks-cli` cannot run"), and
+  never open `vibooks-person.env`
 
 For repeated CLI work in the same macOS session:
 
@@ -701,8 +784,9 @@ Saved API-token storage model:
   workspace files, screenshots, or chat transcripts
 
 Treat `vibooks-agent.env`, `vibooks-headless.env` and the person's
-`vibooks-person.env` as secret files; the agent never opens
-`vibooks-person.env`.
+`vibooks-person.env` as secret files; the agent never displays them, loads
+`vibooks-agent.env` only as "When `vibooks-cli` cannot run" says, and never
+opens `vibooks-person.env`.
 `credentials.json` remains metadata-only for headless discovery.
 
 ## Storage Errors And Upgrade Integrity
