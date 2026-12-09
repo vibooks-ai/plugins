@@ -77,6 +77,12 @@ Preferred startup order:
    - if eligible, run `vibooks-cli license start-trial --book-country <ISO-COUNTRY>`
    - after a start-trial or activate reply, check the License status once;
      never rerun start-trial because the first reply could not verify access
+   - in an active License status, `license.ends_at` is the date included
+     updates end and `license.book_country_scope` the book countries; from
+     App 1.6.7 `license.customer_name` and `license.customer_email` are the
+     licence holder's personal data: never repeat, log or forward them (to
+     confirm whose License it is, have the owner look at the desktop License
+     page)
    - use the actual two-letter legal country of the intended books; do not
      infer it from the interface language or purchase market
    - if not eligible, ask the person to activate in their own terminal (see

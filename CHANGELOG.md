@@ -4,6 +4,11 @@ All notable changes to the Vibooks Agent Plugin are documented here.
 
 ## [Unreleased]
 
+## [0.8.7] - 2026-12-09
+
+- Bundles the Vibooks skill 1.6.6 for App 1.6.7:
+  - In an active License status, `license.ends_at` is the date included updates end and `license.book_country_scope` the book countries; the licence holder's name and email (`license.customer_name`, `license.customer_email`) are personal data the agent never repeats, logs or forwards.
+
 ## [0.8.6] - 2026-12-09
 
 - Bundles the Vibooks skill 1.6.5 for App 1.6.6:
