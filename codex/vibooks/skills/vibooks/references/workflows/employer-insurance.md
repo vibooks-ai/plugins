@@ -48,6 +48,30 @@ submit a declaration, or confirm receipt by CNESST or Revenu Québec.
    returned discrepancies through their owning correction workflow before
    describing the file as reconciled.
 
+## Year Boundary Of The 2026 RQ File
+
+The 2026 RQ file proves its sources against every line on the RQ payable.
+Revenu Québec assigns source deductions to the year they are paid, so the file
+leaves out the lines of payroll paid after 2026 (calculated in Vibooks or
+recorded from a provider's results) and both entries of a journal entry dated
+after 2026 that was reversed exactly. December's remittance can therefore be
+allocated after January payroll posts.
+
+- A payroll entered as a plain journal entry on the RQ payable still blocks the
+  2026 file. Reverse it, then record the payroll from the provider's results.
+- A later-year RQ payment recorded outside the 2026 file, such as a plain
+  journal entry debiting the RQ payable, returns
+  `PAYROLL_RQ_LATER_YEAR_PAYMENT_OUTSIDE_FILE`. Vibooks cannot tell whether it
+  pays 2026 amounts. Finish 2026 allocations and corrections before recording
+  later-year payments on that account; otherwise refer the person to their
+  accountant or support. Do not reverse, move or re-date the payment to clear
+  the refusal, and do not record the 2026 payment twice.
+- Plan for it. Vibooks has no 2027 RQ file yet, so the January 2027
+  remittance (due 2027-02-15) is usually recorded as a plain journal entry on
+  the RQ payable. Before that payment is recorded, finish every 2026 RQ
+  allocation and correction the RL-1 summary (RLZ-1.S, due at the end of
+  February) will need, and tell the person why.
+
 ## Tasks And Current Review
 
 Use the returned task's review target to open the exact book, authority account

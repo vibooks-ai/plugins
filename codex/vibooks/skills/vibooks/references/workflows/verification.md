@@ -684,7 +684,23 @@ Before closing a period:
    currency): the sum of each counterparty's posted cash movements. When
    `cash_rankings_unavailable` is present, say the ranking is not available;
    never rank customers or vendors yourself from document totals, which may
-   be in different currencies. In Tasks, `overdue-payables` lists bills past
+   be in different currencies. The Overview's `income_tax_estimate` is an
+   income-tax estimate on the fiscal year-to-date net income at the rate the
+   person set for the book (`income_tax_estimate` in the book settings
+   PATCH, admin authority); read its `status` (`estimated`, `no_net_income`,
+   `not_set`, or `unavailable` with its reason). Vibooks has no default rate:
+   record a rate only when the person gives or confirms it, never suggest or
+   assume one; Vibooks has no default rate for any market yet. Present it
+   only as a planning estimate of income tax: it is not sales or other
+   indirect tax, a tax return amount, an instalment or a payment due, and it
+   does not project the rest of the year. Name its limitations when the
+   person relies on it: losses from earlier years (often why a young business
+   owes less than its current profit suggests), income tax already recorded
+   as an expense lowering the base, other differences between accounting and
+   taxable income, taxes that do not depend on income, credits and special
+   rates, and instalments already paid. For per-market examples read the
+   book's jurisdiction profile. `tax_estimate` is deprecated, equals its
+   amount and may be null. In Tasks, `overdue-payables` lists bills past
    their due date and `bills-due-soon` lists only bills due today or within 30
    days; both carry `amount_currency`
 6. reconcile every bank and debit account

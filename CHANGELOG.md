@@ -4,6 +4,14 @@ All notable changes to the Vibooks Agent Plugin are documented here.
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-12-09
+
+- Bundles the Vibooks skill 1.6.5 for App 1.6.6:
+  - The Overview's income-tax estimate uses the rate set in the book; the Canada, United States and Japan profiles explain what it does and does not include.
+  - 2027 pay-statement intervals and Canadian payroll rule coverage: for a pay date Vibooks has no installed rules for, the agent records the payroll provider's or accountant's results instead of calculating, and reads the coverage notices and `certification_correction` rule releases.
+  - Québec HSF: Vibooks does not apply the primary-sector (agriculture, forestry and fishing) holiday; agents record the actual contribution.
+  - The 2026 RQ file leaves out later-year payroll and exact reversals; finish 2026 RQ allocations and corrections before recording the January 2027 remittance.
+
 ## [0.8.5] - 2026-12-08
 
 - Bundles the Vibooks skill 1.6.4:

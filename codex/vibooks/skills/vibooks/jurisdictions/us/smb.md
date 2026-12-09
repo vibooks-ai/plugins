@@ -134,6 +134,16 @@ official jurisdiction preset. Use this routing:
 Do not claim that Vibooks has a built-in all-states US tax engine unless the
 shipped product actually exposes one.
 
+The Overview's income-tax estimate uses only the rate the person sets
+(`income_tax_estimate` in the book settings); Vibooks has no US default rate
+yet. A C corporation pays federal corporate income tax plus any state income
+tax; a sole proprietorship, partnership, S corporation or most LLCs pass
+income to the owners' personal returns at graduated rates (with
+self-employment tax for sole proprietors and most partners and LLC members),
+so one flat rate is only a rough planning figure.
+State minimum, franchise or gross-receipts taxes do not depend on net income
+and are not in the estimate. Ask for the rate the person's tax preparer uses.
+
 ## Chart-Of-Accounts Rules
 
 - record the true company or book country as the United States

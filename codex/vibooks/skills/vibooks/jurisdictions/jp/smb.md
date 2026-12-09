@@ -94,6 +94,16 @@ Current official product path:
 Do not claim that Vibooks files Japanese corporation tax or consumption tax
 returns unless a shipped product release actually exposes that filing workflow.
 
+The Overview's income-tax estimate uses only the rate the person sets
+(`income_tax_estimate` in the book settings); Vibooks has no Japanese default
+rate yet. A corporation's effective rate combines corporation tax, local
+corporation tax, inhabitant tax and enterprise tax and depends on its capital
+and income; the per-capita inhabitant tax (均等割) is due even with a loss and
+is not in the estimate. A sole proprietor's business income is taxed in the
+personal return (所得税 at graduated rates, plus 住民税 and possibly 個人事業税),
+so one flat rate is only a rough planning figure. Ask for the rate the
+person's 税理士 uses.
+
 Vibooks calculates no Japanese payroll. Record the results a 社会保険労務士,
 accountant or payroll service supplies with `payroll-runs:recordExternal`: one
 run per employee from the per-employee register, in whole yen, with the book's

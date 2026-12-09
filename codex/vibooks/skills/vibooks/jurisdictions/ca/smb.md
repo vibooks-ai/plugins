@@ -139,6 +139,17 @@ Current official product path:
 Do not claim that Vibooks has a built-in CRA filing integration or a complete
 Canadian chart package unless the shipped product actually exposes one.
 
+The Overview's income-tax estimate uses only the rate the person sets
+(`income_tax_estimate` in the book settings); Vibooks has no Canadian default
+rate yet. A corporation's combined federal and provincial rate depends on its
+province and on whether the small-business deduction applies (a
+Canadian-controlled private corporation's active business income up to the
+business limit, which is shared with associated corporations and reduced by
+large taxable capital or passive income). An unincorporated business's income
+is taxed in the owner's personal return at graduated rates, so one flat rate
+is only a rough planning figure. Ask for the rate the person's accountant
+uses; never pick a provincial rate for them.
+
 ## Canadian Payroll And Vacation-Pay Bookkeeping
 
 Native Payroll requires the exact Canadian native module, an unused purchased
@@ -157,19 +168,36 @@ Canadian companies; every company on it records external results, and native
 calculation needs the Canadian Payroll add-on on a quota subscription with a
 current Canadian Payroll place for the Company.
 
+Vibooks calculates Canadian payroll only for pay dates its installed rules
+cover; for any other pay date it refuses with guidance to record the
+provider's or accountant's results instead, and payroll readiness warns
+21 days before a province's rules end (see the posting workflow).
+
 A book that issues pay statements with Canadian Payroll calculates its runs in
-Vibooks (`:recordExternal` answers `PAY_STATEMENT_NATIVE_CALCULATION_REQUIRED`,
-or `PAYROLL_ALLOCATION_RECONCILIATION_REQUIRED` while the Company's allocation
-awaits reconciliation). After Canadian Payroll leaves the license, the same
-book records the provider's results without statements. When Canadian Payroll
+Vibooks. From App 1.6.6 it records a payroll provider's or accountant's results
+only for pay Vibooks could not calculate (a pay date its rules do not cover, or
+one before a new release's `provider_window_end`), one run per employee with
+detailed native-coded lines and the complete statutory amounts from the
+provider's register; the provider issues those pays' statements, and Vibooks'
+T4 and RL-1 include them, so the provider issues no slips for them (other dates
+answer `PAY_STATEMENT_NATIVE_CALCULATION_REQUIRED`;
+`PAYROLL_ALLOCATION_RECONCILIATION_REQUIRED` while the Company's allocation
+awaits reconciliation). Record provider runs before calculating that employee in
+Vibooks again; once a later run calculated in Vibooks used a provider run, that
+run is corrected only by reversing the later runs first, latest first, or
+forward when they are remitted (see the posting workflow). After Canadian
+Payroll leaves the license, the same book records the provider's results
+without statements and without statutory amounts. When Canadian Payroll
 returns, attest each external run of the tax year from the provider's register
-(`legacy_run_attestation`) before calculating that employee again
-(`PAYROLL_YTD_INCOMPLETE` until then), and tell the employee the provider's
-statements cover those pay dates. Prepare Vibooks remittances only for periods
-calculated in Vibooks: a period whose liabilities were paid by expense, or that
-mixes them with runs calculated after the upgrade, is paid by expense too, and
-an external run without an attestation blocks remittance preparation for its
-period (`POSTED_PAYROLL_SNAPSHOT_MISSING`).
+(`legacy_run_attestation`, complete and coded for 2027) before calculating that
+employee again (`PAYROLL_YTD_INCOMPLETE` names the run until then), and tell
+the employee the provider's statements cover those pay dates. A remittance
+period that includes attested provider runs shows `portions`: prepare it in
+Vibooks only when the provider did not remit its part; otherwise pay the
+Vibooks part by expense. An external run without an attestation blocks
+remittance preparation for its period (`POSTED_PAYROLL_SNAPSHOT_MISSING`). An
+ROE whose period includes provider pay is prepared in ROE Web from both records
+and its completion recorded in Vibooks.
 Never consume a Payroll place without the owner's explicit
 selection. Once enabled, that place is fixed for the paid period; Company
 archive or deletion does not release it.
