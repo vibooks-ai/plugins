@@ -80,7 +80,8 @@ Preferred startup order:
    - in an active License status, `license.ends_at` is the date included
      updates end and `license.book_country_scope` the book countries; from
      App 1.6.7 `license.customer_name` and `license.customer_email` are the
-     licence holder's personal data: never repeat, log or forward them (to
+     licence holder's personal data, returned only to an admin-scope caller
+     (null for a read-scope token): never repeat, log or forward them (to
      confirm whose License it is, have the owner look at the desktop License
      page)
    - use the actual two-letter legal country of the intended books; do not
