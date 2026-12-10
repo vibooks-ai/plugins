@@ -24,5 +24,13 @@
     "ai-agent"
   ],
   "skills": "./skills/",
-  "mcpServers": "./.mcp.json"
+  "mcpServers": "./.mcp.json",
+  "icon": "./assets/logo.png",
+  "network": {
+    "hosts": [
+      "vibooks.ai",
+      "downloads.vibooks.ai",
+      "127.0.0.1"
+    ]
+  }
 }

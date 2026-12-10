@@ -4,6 +4,10 @@ All notable changes to the Vibooks Agent Plugin are documented here.
 
 ## [Unreleased]
 
+- Prepares the Claude wrapper for the Claude plugin directory:
+  - `claude/vibooks/` now carries real copies of the shared assets, docs, runtime, and skills instead of symlinks, kept in sync by `scripts/sync-codex-wrapper.sh` and checked by `npm run check:public`.
+  - The Claude plugin folder has its own README describing what the plugin runs, sends, and fetches, and its manifest sets the Vibooks logo as the icon.
+
 ## [0.8.7] - 2026-12-09
 
 - Bundles the Vibooks skill 1.6.6 for App 1.6.7:

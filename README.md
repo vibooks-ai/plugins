@@ -71,14 +71,14 @@ Reload plugins after installation. Task-oriented skills include:
 - `plugin.json`, `mcp.json`, `skills/`, and `runtime/`: portable Agent Plugin.
 - `assets/` and `docs/`: shared public listing assets and documentation.
 - `codex/vibooks/`: materialized Codex wrapper.
-- `claude/vibooks/`: Claude Code wrapper linked to the portable core.
+- `claude/vibooks/`: materialized Claude wrapper, also the Claude plugin directory submission folder, with its own `README.md`.
 - `.agents/` and `.claude-plugin/`: standalone marketplace entries.
 - `.github/workflows/`: public repository validation.
 - `submission/`: public marketplace submission materials.
 - `scripts/`: synchronization, validation, and release checks.
 
 The repository-root portable package is the editing source of truth. After
-editing shared assets, docs, runtime code, or skills, refresh the Codex wrapper:
+editing shared assets, docs, runtime code, or skills, refresh both wrapper copies:
 
 ```bash
 scripts/sync-codex-wrapper.sh

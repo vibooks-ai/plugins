@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CODEX_ROOT="${PLUGIN_ROOT}/codex/vibooks"
+CLAUDE_ROOT="${PLUGIN_ROOT}/claude/vibooks"
 
 if [[ -d "${PLUGIN_ROOT}/skills/vibooks/evals" ]]; then
   echo "Public plugin package must not include canonical skill eval materials: ${PLUGIN_ROOT}/skills/vibooks/evals" >&2
@@ -48,6 +49,7 @@ PUBLIC_DOC_ROOTS=(
   "docs"
   "skills"
   "codex/vibooks"
+  "claude/vibooks"
 )
 MATERIALIZED_DIRS=(assets docs runtime skills)
 MATERIALIZED_FILES=(LICENSE)
@@ -169,13 +171,34 @@ if [[ -d "${PLUGIN_ROOT}/skills/vibooks-mcp" ]]; then
   exit 1
 fi
 
-for dir in "${MATERIALIZED_DIRS[@]}"; do
-  if ! diff -qr "${PLUGIN_ROOT}/${dir}" "${CODEX_ROOT}/${dir}" >/dev/null; then
-    echo "Codex wrapper materialized copy is out of sync with the portable core: ${dir}" >&2
-    echo "Run scripts/sync-codex-wrapper.sh after editing portable plugin content." >&2
-    exit 1
-  fi
+if [[ -n "$(find "${CODEX_ROOT}" "${CLAUDE_ROOT}" -type l)" ]]; then
+  echo "Platform wrappers must carry real copies, not symlinks (the Claude plugin directory rejects symlinks):" >&2
+  find "${CODEX_ROOT}" "${CLAUDE_ROOT}" -type l >&2
+  exit 1
+fi
+
+for wrapper_root in "${CODEX_ROOT}" "${CLAUDE_ROOT}"; do
+  for dir in "${MATERIALIZED_DIRS[@]}"; do
+    if [[ ! -d "${wrapper_root}/${dir}" ]] ||
+       ! diff -qr "${PLUGIN_ROOT}/${dir}" "${wrapper_root}/${dir}" >/dev/null; then
+      echo "Wrapper materialized copy is out of sync with the portable core: ${wrapper_root#"${PLUGIN_ROOT}"/}/${dir}" >&2
+      echo "Run scripts/sync-codex-wrapper.sh after editing portable plugin content." >&2
+      exit 1
+    fi
+  done
 done
+
+if [[ "$(jq -r '.icon // empty' "${CLAUDE_ROOT}/.claude-plugin/plugin.json")" != "./assets/logo.png" ]]; then
+  echo "Claude plugin manifest must set icon to ./assets/logo.png (the Claude directory listing icon is fixed at first submission)." >&2
+  exit 1
+fi
+node "${SCRIPT_DIR}/check-png-dimensions.mjs" "${CLAUDE_ROOT}/assets/logo.png" 512 512 >/dev/null
+
+if [[ ! -f "${CLAUDE_ROOT}/README.md" ]] ||
+   (( $(grep -v '^```' "${CLAUDE_ROOT}/README.md" | wc -w) < 40 )); then
+  echo "Claude plugin folder needs its own README.md of at least 40 words (Claude plugin directory requirement)." >&2
+  exit 1
+fi
 
 for file in "${MATERIALIZED_FILES[@]}"; do
   if ! cmp -s "${PLUGIN_ROOT}/${file}" "${CODEX_ROOT}/${file}" ||
