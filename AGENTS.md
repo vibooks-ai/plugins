@@ -27,7 +27,7 @@
 - After editing portable public content inside this repo, run `scripts/sync-codex-wrapper.sh` so the Codex and Claude wrapper copies stay in sync.
 - Do not ship canonical skill eval materials in the public plugin package. Files under `skills/vibooks/evals/` are useful in the canonical skill repo, can contain local machine paths or monorepo assumptions, and are intentionally removed by the sync script.
 - Public plugin files must not contain developer-machine absolute paths, local tokens, private screenshots, private release evidence, or workspace-only sibling paths.
-- Public plugin wrappers may link to repository-root portable content, but every link must resolve inside this public repo and must not reference unpublished workspace-only siblings.
+- Public plugin wrappers carry copies of repository-root portable content, never links, and must not reference unpublished workspace-only siblings.
 - Plugin MCP tools must go through `vibooks-cli` or official Vibooks HTTP APIs only. Do not add direct database, runtime-file, or entitlement-bypass access to the plugin.
 - Keep write-capable tools opt-in and explicit. Mutation-capable MCP tools must require a confirmation parameter or equivalent agent approval boundary before calling non-read-only Vibooks operations.
 - MCP stdio messages must use newline-delimited JSON-RPC framing. Keep a process-level test that sends a standards-compliant initialize request through the packaged entrypoint; do not replace it with `Content-Length` framing.

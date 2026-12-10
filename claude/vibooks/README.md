@@ -37,30 +37,60 @@ does not.
 
 ## What the plugin runs, sends, and fetches
 
-- **Local MCP server.** Claude starts
-  `node ${CLAUDE_PLUGIN_ROOT}/runtime/vibooks-mcp.mjs`, a readable source file
-  in this folder with no dependencies to install. It talks to Claude over stdio.
-- **`vibooks-cli`.** Each MCP tool runs the user's installed `vibooks-cli`
-  (or the path in the `VIBOOKS_CLI` environment variable) without a shell. The
-  CLI calls the Vibooks app's local API on the same computer and applies the user's
-  saved local Vibooks token itself; the MCP server never reads or handles the
+The plugin has two parts: a local MCP server, and skills that tell Claude how to
+run Vibooks workflows with its own tools.
+
+### Local MCP server
+
+- Claude starts `node ${CLAUDE_PLUGIN_ROOT}/runtime/vibooks-mcp.mjs`, a readable
+  source file in this folder that imports only Node.js built-ins. It talks to
+  Claude over stdio. `runtime/test-vibooks-mcp.mjs` is the maintainers' test
+  suite; Claude never runs it.
+- Each Vibooks tool runs the user's installed `vibooks-cli` (or the program
+  named by the `VIBOOKS_CLI` environment variable) without a shell, with the
+  environment of the Claude session. The CLI calls the Vibooks API at the
+  address the user configured: by default the Vibooks app on the same computer
+  (`127.0.0.1`), or a Vibooks server the user set with `VIBOOKS_BASE_URL`. The
+  CLI applies the user's saved Vibooks token; the MCP server never reads the
   token and refuses authorization headers in tool input.
-- **Update checks.** The `vibooks_update_status` tool fetches only
-  `https://vibooks.ai/downloads.json` and
-  `https://vibooks.ai/skills/manifest.json`, refuses redirects, and sends no
-  bookkeeping data.
-- **Writes need approval.** Any operation that is not read-only requires
-  `confirmMutation=true`, which the skills set only after the user authorizes
-  that write.
-- **Installing Vibooks.** When Vibooks is missing, the setup skill explains how
-  to install it from official Vibooks sources (the vibooks.ai install scripts and
-  downloads, or the `vibooks-ai/tap` Homebrew tap) and asks the user before
-  installing anything. The plugin itself downloads and installs nothing.
+- `vibooks_update_status` fetches only `https://vibooks.ai/downloads.json` and
+  `https://vibooks.ai/skills/manifest.json`, refuses redirects, and sends
+  nothing but a `VibooksMCP/<version>` user agent.
+- Optional limits: `VIBOOKS_MCP_TIMEOUT_MS`, `VIBOOKS_MCP_MAX_OUTPUT_BYTES`,
+  `VIBOOKS_MCP_MAX_INPUT_BYTES` and `VIBOOKS_MCP_UPDATE_FETCH_TIMEOUT_MS`.
+- `vibooks_invoke` refuses any operation that the API does not mark read-only
+  unless `confirmMutation=true`. The skills set it only for bookkeeping actions
+  the user asked for, and Vibooks itself requires a reason, and for destructive
+  actions a confirmation phrase, before high-risk changes.
+
+### Skills
+
+- **Installing Vibooks.** When the user asks to set up Vibooks and it is not
+  installed, the skills have Claude run the official installer for the user's
+  system: `brew install` from the `vibooks-ai/tap` Homebrew tap (Homebrew
+  fetches it from GitHub), `curl -fsSL https://vibooks.ai/install.sh | sh`, or
+  `irm https://vibooks.ai/install.ps1 | iex` on Windows. The installers download
+  Vibooks packages from `vibooks.ai` and `downloads.vibooks.ai`. The
+  skills also start the app (for example `open -a Vibooks` or
+  `systemctl --user start vibooks`). App data is removed only when the user
+  asks for a clean reinstall.
+- **Direct API fallback.** When `vibooks-cli` cannot run, the skills have Claude
+  call the Vibooks API with `curl`, loading the token from the user's saved
+  `vibooks-agent.env` file inside each command and sending it only to the
+  `VIBOOKS_BASE_URL` in that file. The token is never shown.
+- **Update check cache.** The skills keep the last update check in
+  `${XDG_CONFIG_HOME:-~/.config}/vibooks/update-check.json`
+  (`%APPDATA%/vibooks/update-check.json` on Windows).
 - **Network hosts.** The manifest declares `vibooks.ai` and
   `downloads.vibooks.ai` (update checks and official installers) and
-  `127.0.0.1` (the Vibooks app's local API on the user's computer).
+  `127.0.0.1` (the Vibooks app's local API). A Vibooks server address the user
+  configures, and the package managers the user already runs, are outside this
+  list.
 - **Data.** Books stay on the user's computer by default. The plugin sends no
-  bookkeeping data, documents, or tokens to Block Software or any other service.
+  bookkeeping data, documents, or tokens to Block Software. Vibooks operations
+  the user approves, such as starting a licence trial or turning on cloud
+  sync, contact Vibooks services through the app under the Vibooks privacy
+  policy.
 
 ## Support
 

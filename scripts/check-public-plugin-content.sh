@@ -193,6 +193,15 @@ if [[ "$(jq -r '.icon // empty' "${CLAUDE_ROOT}/.claude-plugin/plugin.json")" !=
   exit 1
 fi
 node "${SCRIPT_DIR}/check-png-dimensions.mjs" "${CLAUDE_ROOT}/assets/logo.png" 512 512 >/dev/null
+if ! node -e '
+  const png = require("node:fs").readFileSync(process.argv[1]);
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
+  process.exit(width === height && width <= 2048 && png.length < 2 * 1024 * 1024 ? 0 : 1);
+' "${CLAUDE_ROOT}/assets/logo.png"; then
+  echo "Claude plugin icon must be a square PNG of 512 to 2048 px and under 2 MB." >&2
+  exit 1
+fi
 
 if [[ ! -f "${CLAUDE_ROOT}/README.md" ]] ||
    (( $(grep -v '^```' "${CLAUDE_ROOT}/README.md" | wc -w) < 40 )); then
