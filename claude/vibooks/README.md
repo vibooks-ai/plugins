@@ -58,18 +58,18 @@ run Vibooks workflows with its own tools.
   nothing but a `VibooksMCP/<version>` user agent.
 - Optional limits: `VIBOOKS_MCP_TIMEOUT_MS`, `VIBOOKS_MCP_MAX_OUTPUT_BYTES`,
   `VIBOOKS_MCP_MAX_INPUT_BYTES` and `VIBOOKS_MCP_UPDATE_FETCH_TIMEOUT_MS`.
-- `vibooks_invoke` refuses any operation that the API does not mark read-only
-  unless `confirmMutation=true`. The skills set it only for bookkeeping actions
+- `vibooks_invoke` refuses any operation whose HTTP method is not GET, HEAD or
+  OPTIONS unless `confirmMutation=true`. The skills set it only for bookkeeping actions
   the user asked for, and Vibooks itself requires a reason, and for destructive
   actions a confirmation phrase, before high-risk changes.
 
 ### Skills
 
-- **Installing Vibooks.** When the user asks to set up Vibooks and it is not
-  installed, the skills have Claude run the official installer for the user's
+- **Installing Vibooks.** When the user asks for Vibooks work and Vibooks is
+  not installed, the skills have Claude run the official installer for the user's
   system: `brew install` from the `vibooks-ai/tap` Homebrew tap (Homebrew
-  fetches it from GitHub), `curl -fsSL https://vibooks.ai/install.sh | sh`, or
-  `irm https://vibooks.ai/install.ps1 | iex` on Windows. The installers download
+  fetches it from GitHub), `curl -fsSL https://vibooks.ai/install.sh | sh`, or, on Windows,
+  `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://vibooks.ai/install.ps1 | iex"`. The installers download
   Vibooks packages from `vibooks.ai` and `downloads.vibooks.ai`. The
   skills also start the app (for example `open -a Vibooks` or
   `systemctl --user start vibooks`). App data is removed only when the user
@@ -89,8 +89,8 @@ run Vibooks workflows with its own tools.
 - **Data.** Books stay on the user's computer by default. The plugin sends no
   bookkeeping data, documents, or tokens to Block Software. Vibooks operations
   the user approves, such as starting a licence trial or turning on cloud
-  sync, contact Vibooks services through the app under the Vibooks privacy
-  policy.
+  sync, contact Vibooks services, or the cloud storage the user chooses, through
+  the app under the Vibooks privacy policy.
 
 ## Support
 
