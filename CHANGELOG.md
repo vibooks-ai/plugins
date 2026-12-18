@@ -4,9 +4,12 @@ All notable changes to the Vibooks Agent Plugin are documented here.
 
 ## [Unreleased]
 
+## [0.8.10] - 2026-12-18
+
 - `vibooks-cli` becomes optional (App 1.6.8):
   - When `vibooks-cli` is not installed or cannot start (for example Windows Smart App Control blocks it), every MCP tool except the update check's CLI version calls the official local Vibooks API itself, with the connection the Vibooks app saves for agents (`vibooks-agent.env`). The token goes only to Vibooks on the same computer, redirects are refused, the token never appears in an answer, and writes still need `confirmMutation=true`. Each answer names its `transport`; `VIBOOKS_MCP_TRANSPORT=cli` or `api` forces one.
   - `vibooks_verify` without the CLI makes the same checks and report as `vibooks-cli verify --json`.
+  - Requests to the local API never go through an HTTP proxy, never follow a redirect, and refuse headers that set the connection or the message framing.
 
 ## [0.8.9] - 2026-12-18
 
