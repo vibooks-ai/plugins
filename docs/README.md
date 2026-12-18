@@ -20,9 +20,13 @@ bookkeeping, reconciliation and close, and independent review. The bundled
 
 ## Local Tool Behavior
 
-The plugin includes local MCP tools backed by `vibooks-cli`. They use the
-official Vibooks API and CLI path and do not inspect or modify Vibooks storage
-directly.
+The plugin includes local MCP tools backed by `vibooks-cli`, or by the
+official local Vibooks API when `vibooks-cli` is not installed or cannot run.
+They use only the official Vibooks API and CLI paths and do not inspect or
+modify Vibooks storage directly. Without `vibooks-cli`, they read only the
+connection the Vibooks app saves for agents (`vibooks-agent.env`), send its
+token only to Vibooks on the same computer, and name the transport they used in
+every answer.
 
 - `vibooks_readiness`: verify local product, API, token, and install readiness.
 - `vibooks_desktop_status`: inspect local desktop connection state.

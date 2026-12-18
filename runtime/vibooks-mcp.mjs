@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { apiTools, loadConnection, LocalApiError, redact, TRANSPORT_NAME } from "./vibooks-local-api.mjs";
 
 const SERVER_NAME = "vibooks";
 const DEFAULT_PROTOCOL_VERSION = "2025-11-25";
@@ -60,7 +61,7 @@ const operationSelectorSchema = {
 const tools = [
   {
     name: "vibooks_readiness",
-    description: "Run `vibooks-cli doctor --json` to check local Vibooks API, token, and install readiness.",
+    description: "Check local Vibooks API, token, and install readiness with `vibooks-cli doctor --json`, or with the local Vibooks API when vibooks-cli cannot run.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -73,7 +74,7 @@ const tools = [
   },
   {
     name: "vibooks_desktop_status",
-    description: "Inspect the Vibooks desktop-local connection state with `vibooks-cli desktop status --json`.",
+    description: "Inspect the Vibooks desktop-local connection state with `vibooks-cli desktop status --json` (without vibooks-cli: the local service health only).",
     inputSchema: {
       type: "object",
       properties: {},
@@ -86,7 +87,7 @@ const tools = [
   },
   {
     name: "vibooks_license_status",
-    description: "Inspect current Vibooks trial or license state with `vibooks-cli license status --json`.",
+    description: "Inspect current Vibooks trial or license state with `vibooks-cli license status --json`, or `GET /api/license/status` when vibooks-cli cannot run.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -99,7 +100,7 @@ const tools = [
   },
   {
     name: "vibooks_ops",
-    description: "Search live Vibooks OpenAPI operations through `vibooks-cli ops --json`.",
+    description: "Search live Vibooks OpenAPI operations through `vibooks-cli ops --json`, or the local API's discovery when vibooks-cli cannot run.",
     inputSchema: {
       type: "object",
       properties: {
@@ -230,7 +231,7 @@ const tools = [
   },
   {
     name: "vibooks_invoke",
-    description: "Invoke a discovered Vibooks OpenAPI operation through vibooks-cli. Non-read-only operations require confirmMutation=true.",
+    description: "Invoke a discovered Vibooks OpenAPI operation through vibooks-cli, or the local Vibooks API when vibooks-cli cannot run. Non-read-only operations require confirmMutation=true.",
     inputSchema: {
       type: "object",
       properties: {
@@ -241,7 +242,7 @@ const tools = [
         body: jsonValueSchema,
         includeStatus: {
           type: "boolean",
-          description: "Include HTTP status in the CLI response. Defaults to true.",
+          description: "Include HTTP status in the response. Defaults to true.",
         },
         confirmMutation: {
           type: "boolean",
@@ -334,6 +335,94 @@ class UserInputError extends Error {
   }
 }
 
+/** vibooks-cli could not be started at all (not installed, or blocked by the system). */
+class CliUnavailableError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "CliUnavailableError";
+  }
+}
+
+// VIBOOKS_MCP_TRANSPORT: "auto" (default) uses vibooks-cli and, when it cannot be started,
+// the local Vibooks API; "cli" and "api" force one of them.
+function transportMode() {
+  const mode = String(process.env.VIBOOKS_MCP_TRANSPORT ?? "auto").trim().toLowerCase();
+  return mode === "cli" || mode === "api" ? mode : "auto";
+}
+
+// Remembered per CLI command, so a CLI that could not start is not retried on every call.
+let cliUnavailable = null;
+
+function cliCommand() {
+  return process.env.VIBOOKS_CLI || "vibooks-cli";
+}
+
+function knownCliUnavailableReason() {
+  return cliUnavailable && cliUnavailable.command === cliCommand() ? cliUnavailable.reason : null;
+}
+
+async function callTool(name, args) {
+  const handler = toolHandlers[name];
+  const apiHandler = apiTools[name];
+  const mode = transportMode();
+  if (apiHandler && (mode === "api" || (mode === "auto" && knownCliUnavailableReason() !== null))) {
+    return runApiTool(name, args);
+  }
+  try {
+    return await handler(args);
+  } catch (error) {
+    if (error instanceof CliUnavailableError && apiHandler && mode === "auto") {
+      cliUnavailable = { command: cliCommand(), reason: error.message };
+      return runApiTool(name, args);
+    }
+    throw error;
+  }
+}
+
+async function runApiTool(name, args) {
+  // The same input checks as the vibooks-cli path, before anything is sent.
+  validateToolInput(name, args);
+  let connection;
+  try {
+    connection = await loadConnection();
+    const result = await apiTools[name](connection, args);
+    return redact(
+      JSON.stringify(
+        {
+          transport: TRANSPORT_NAME,
+          vibooks: connection.origin,
+          connection_source: connection.source,
+          ...(knownCliUnavailableReason() ? { vibooks_cli_unavailable: knownCliUnavailableReason() } : {}),
+          result,
+        },
+        null,
+        2,
+      ),
+      connection.token,
+    );
+  } catch (error) {
+    if (error instanceof LocalApiError) throw new UserInputError(redact(error.message, connection?.token));
+    throw error;
+  }
+}
+
+function validateToolInput(name, args) {
+  if (name === "vibooks_describe" || name === "vibooks_invoke") buildSelectorArgs(args);
+  if (name === "vibooks_schema") requirePositional(args.name, "name");
+  if (name === "vibooks_invoke" && Object.prototype.hasOwnProperty.call(args, "body")) stringifyBody(args.body);
+  if (name === "vibooks_verify") {
+    requireString(args.bookId, "bookId");
+    requireString(args.asOf, "asOf");
+    if (Boolean(args.dateFrom) !== Boolean(args.dateTo)) {
+      throw new UserInputError("Pass both dateFrom and dateTo together.");
+    }
+    if (args.expectedAccountBalances !== undefined && !Array.isArray(args.expectedAccountBalances)) {
+      throw new UserInputError("expectedAccountBalances must be an array of strings.");
+    }
+    for (const check of args.expectedAccountBalances ?? []) requireString(check, "expectedAccountBalances[]");
+  }
+}
+
 export async function handleRequest(message) {
   if (!message || message.jsonrpc !== "2.0") {
     return jsonRpcError(null, -32600, "Invalid JSON-RPC message.");
@@ -359,7 +448,7 @@ export async function handleRequest(message) {
           version: SERVER_VERSION,
         },
         instructions:
-          "Use Vibooks MCP tools through official vibooks-cli and API paths only. Run readiness and discovery before bookkeeping work. Non-read-only operations require explicit user-authorized confirmMutation.",
+          "Vibooks MCP tools use vibooks-cli, or the official local Vibooks API when vibooks-cli is not installed or cannot run; each answer names its transport. Run readiness and discovery before bookkeeping work. Non-read-only operations require explicit user-authorized confirmMutation.",
       });
     }
     if (message.method === "ping") {
@@ -370,13 +459,12 @@ export async function handleRequest(message) {
     }
     if (message.method === "tools/call") {
       const name = message.params?.name;
-      const handler = toolHandlers[name];
-      if (!handler) {
+      if (!Object.prototype.hasOwnProperty.call(toolHandlers, name)) {
         return jsonRpcError(message.id, -32602, `Unknown Vibooks tool: ${name}`);
       }
       const args = coerceArguments(message.params?.arguments);
       try {
-        const result = await handler(args);
+        const result = await callTool(name, args);
         return jsonRpcResult(message.id, {
           content: [{ type: "text", text: result }],
         });
@@ -417,7 +505,7 @@ export function extractMessages(buffer) {
 }
 
 export async function runCli(args, options = {}) {
-  const command = process.env.VIBOOKS_CLI || "vibooks-cli";
+  const command = cliCommand();
   const timeoutMs = positiveInteger(process.env.VIBOOKS_MCP_TIMEOUT_MS, 60_000);
   const maxOutputBytes = positiveInteger(process.env.VIBOOKS_MCP_MAX_OUTPUT_BYTES, 2_000_000);
   return new Promise((resolve) => {
@@ -453,6 +541,10 @@ export async function runCli(args, options = {}) {
         signal: null,
         stdout: stdout.toString("utf8"),
         stderr: `${stderr.toString("utf8")}${error.message}`,
+        // Set only when vibooks-cli could not be started at all (no process id). An error
+        // after the process started (for example a failed kill on timeout) is not a reason to
+        // repeat the call over the local API: a write could then run twice.
+        ...(child.pid === undefined ? { spawnError: error.code ?? error.message } : {}),
       });
     });
     child.on("close", (exitCode, signal) => {
@@ -472,11 +564,20 @@ export async function runCli(args, options = {}) {
   });
 }
 
+/** Stops the vibooks-cli path when the CLI could not start, so auto mode can use the API. */
+function throwIfCliUnavailable(result) {
+  if (result.spawnError !== undefined && transportMode() !== "cli") {
+    throw new CliUnavailableError(`${result.command} could not be started (${result.spawnError}).`);
+  }
+}
+
 async function runCliTool(args, options = {}) {
   const result = await runCli(args, options);
+  throwIfCliUnavailable(result);
   const parsedStdout = options.parseJson === false ? undefined : tryParseJson(result.stdout);
   const payload = {
     ok: result.ok,
+    transport: "vibooks-cli",
     command: result.command,
     args: result.args,
     exitCode: result.exitCode,
@@ -489,6 +590,7 @@ async function runCliTool(args, options = {}) {
 
 async function describeOperation(selector) {
   const result = await runCli(buildCliArgs(["describe", "--json"], selector));
+  throwIfCliUnavailable(result);
   if (!result.ok) {
     throw new UserInputError(
       `Unable to resolve Vibooks operation before invoke.\n${result.stderr || result.stdout}`,
@@ -793,7 +895,10 @@ async function detectCliVersion() {
 }
 
 async function detectProductServiceVersion() {
-  const result = await runCli(["doctor", "--json"]);
+  const result = transportMode() === "api" ? { spawnError: "VIBOOKS_MCP_TRANSPORT=api" } : await runCli(["doctor", "--json"]);
+  if (result.spawnError !== undefined && transportMode() !== "cli") {
+    return detectProductServiceVersionFromApi();
+  }
   if (!result.ok) {
     return {
       ok: false,
@@ -813,6 +918,24 @@ async function detectProductServiceVersion() {
     service: stringOrNull(healthBody.service),
     component: inferProductComponent(mode),
   };
+}
+
+async function detectProductServiceVersionFromApi() {
+  try {
+    const health = await apiTools.vibooks_desktop_status(await loadConnection());
+    const body = isPlainObject(health.health?.body) ? health.health.body : {};
+    if (!health.ok) return { ok: false, error: `local Vibooks API health answered ${health.health?.status}` };
+    const mode = stringOrNull(body.mode);
+    return {
+      ok: true,
+      version: stringOrNull(body.version),
+      mode,
+      service: stringOrNull(body.service),
+      component: inferProductComponent(mode),
+    };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 function inferProductComponent(mode) {

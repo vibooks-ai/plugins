@@ -30,7 +30,8 @@
     "hosts": [
       "vibooks.ai",
       "downloads.vibooks.ai",
-      "127.0.0.1"
+      "127.0.0.1",
+      "localhost"
     ]
   }
 }

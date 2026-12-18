@@ -27,8 +27,9 @@ In Claude Code:
 ## Requirements
 
 - The Vibooks desktop app or headless package, from https://vibooks.ai/.
-- `vibooks-cli` for the plugin's MCP tools. When `vibooks-cli` cannot run, the
-  skills call the Vibooks local API directly instead.
+- `vibooks-cli` is recommended, not required. The plugin's MCP tools use it
+  when it is installed and runs, and otherwise call the Vibooks app's local API
+  themselves.
 - Node.js 18 or later for the local MCP server.
 
 The local MCP server works in Claude Code and in Cowork sessions that run on
@@ -43,16 +44,28 @@ run Vibooks workflows with its own tools.
 ### Local MCP server
 
 - Claude starts `node ${CLAUDE_PLUGIN_ROOT}/runtime/vibooks-mcp.mjs`, a readable
-  source file in this folder that imports only Node.js built-ins. It talks to
-  Claude over stdio. `runtime/test-vibooks-mcp.mjs` is the maintainers' test
-  suite; Claude never runs it.
+  source file in this folder that imports only Node.js built-ins and its
+  companion `runtime/vibooks-local-api.mjs`. It talks to Claude over stdio.
+  `runtime/test-vibooks-mcp.mjs` and `runtime/test-vibooks-local-api.mjs` are
+  the maintainers' test suites; Claude never runs them.
 - Each Vibooks tool runs the user's installed `vibooks-cli` (or the program
   named by the `VIBOOKS_CLI` environment variable) without a shell, with the
   environment of the Claude session. The CLI calls the Vibooks API at the
   address the user configured: by default the Vibooks app on the same computer
   (`127.0.0.1`), or a Vibooks server the user set with `VIBOOKS_BASE_URL`. The
-  CLI applies the user's saved Vibooks token; the MCP server never reads the
-  token and refuses authorization headers in tool input.
+  CLI applies the user's saved Vibooks token, and the MCP server refuses
+  authorization headers in tool input.
+- When `vibooks-cli` is not installed or cannot start (for example Windows
+  Smart App Control blocks it), each tool calls the Vibooks API itself instead.
+  It reads `VIBOOKS_BASE_URL` and `VIBOOKS_TOKEN` from the environment, or else
+  from the `vibooks-agent.env` file the Vibooks app saves for agents
+  (`${XDG_CONFIG_HOME:-~/.config}/vibooks/`, `%APPDATA%\vibooks\` on Windows),
+  and reads nothing else there. It sends that token only to Vibooks on the same
+  computer (`127.0.0.1` or `localhost`), never follows a redirect, and removes
+  the token from every answer. Each answer names the path it used (`transport`:
+  `vibooks-cli` or `local_api`). `VIBOOKS_MCP_TRANSPORT=cli` or `api` forces
+  one path. A Vibooks server on another computer is reached only through
+  `vibooks-cli`.
 - `vibooks_update_status` fetches only `https://vibooks.ai/downloads.json` and
   `https://vibooks.ai/skills/manifest.json`, refuses redirects, and sends
   nothing but a `VibooksMCP/<version>` user agent.
@@ -83,7 +96,7 @@ run Vibooks workflows with its own tools.
   (`%APPDATA%/vibooks/update-check.json` on Windows).
 - **Network hosts.** The manifest declares `vibooks.ai` and
   `downloads.vibooks.ai` (update checks and official installers) and
-  `127.0.0.1` (the Vibooks app's local API). A Vibooks server address the user
+  `127.0.0.1` and `localhost` (the Vibooks app's local API). A Vibooks server address the user
   configures, and the package managers the user already runs, are outside this
   list.
 - **Data.** Books stay on the user's computer by default. The plugin sends no
