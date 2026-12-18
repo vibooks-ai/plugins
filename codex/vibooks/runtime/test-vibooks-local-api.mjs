@@ -3,17 +3,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { handleRequest } from "./vibooks-mcp.mjs";
 import { apiRequest, loopbackOrigin, minorUnits, operationAlias, parseEnvFile } from "./vibooks-local-api.mjs";
-import { spawn } from "node:child_process";
+import { ChildProcess, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const TOKEN = "vbk_test_local_api_token_0123456789";
-const MISSING_CLI = join(tmpdir(), "vibooks-cli-that-does-not-exist-348");
+const MISSING_CLI = join(tmpdir(), "vibooks-cli-that-does-not-exist");
 
 test("auto mode uses the local API when vibooks-cli cannot start, and never shows the token", async () => {
   await withFakeVibooks(async (server) => {
@@ -442,5 +442,73 @@ test("the token is removed from the whole answer, not only from Vibooks' replies
       assert.match(text, /no-cli-\[redacted\]/);
       assert.doesNotMatch(text, new RegExp(TOKEN));
     });
+  });
+});
+
+test("headers that set the connection or the framing are refused", async () => {
+  await withFakeVibooks(async (server) => {
+    await withEnv({ VIBOOKS_MCP_TRANSPORT: "api" }, async () => {
+      for (const name of ["Transfer-Encoding", "content-length", "Connection", "Host", "Upgrade", "Expect", "keep-alive", "TE"]) {
+        const response = await callTool("vibooks_invoke", { selector: "get-v1-books", headers: { [name]: "x" } });
+        assert.equal(response.result.isError, true, name);
+        assert.match(response.result.content[0].text, /sets the connection and message framing itself/, name);
+      }
+      assert.equal(server.requests.some((request) => request.path === "/v1/books"), false, "the operation was never sent");
+    });
+  });
+});
+
+test("a request to a Vibooks that never answers times out", async () => {
+  const silent = createServer(() => {});
+  silent.listen(0, "127.0.0.1");
+  await once(silent, "listening");
+  try {
+    await withEnv({ VIBOOKS_MCP_TIMEOUT_MS: "300" }, async () => {
+      const connection = { origin: `http://127.0.0.1:${silent.address().port}`, token: TOKEN };
+      let guard;
+      const outcome = await Promise.race([
+        apiRequest(connection, "GET", "/api/health").then(() => "answered", (error) => error.message),
+        new Promise((resolve) => { guard = setTimeout(() => resolve("no timeout"), 5_000); }),
+      ]);
+      clearTimeout(guard);
+      assert.match(outcome, /not reachable .*ETIMEDOUT/);
+      assert.doesNotMatch(outcome, new RegExp(TOKEN));
+    });
+  } finally {
+    silent.closeAllConnections();
+    silent.close();
+  }
+});
+
+test("a write is not repeated over the API when a started vibooks-cli fails to stop", async () => {
+  await withFakeVibooks(async (server) => {
+    const dir = await mkdtemp(join(tmpdir(), "vibooks-slow-cli-"));
+    const log = join(dir, "calls.log");
+    const cli = join(dir, "vibooks-cli");
+    await writeFile(cli, `#!/bin/sh\necho "$1" >> "${log}"\nsleep 30\n`);
+    await chmod(cli, 0o755);
+    // The timeout's first kill fails (as with EPERM); the CLI had started, so it is not "unavailable".
+    const realKill = ChildProcess.prototype.kill;
+    ChildProcess.prototype.kill = function (signal) {
+      if (signal === "SIGKILL") return realKill.call(this, signal);
+      process.nextTick(() => this.emit("error", Object.assign(new Error("kill EPERM"), { code: "EPERM", syscall: "kill" })));
+      return false;
+    };
+    try {
+      await withEnv({ VIBOOKS_CLI: cli, VIBOOKS_MCP_TRANSPORT: "auto", VIBOOKS_MCP_TIMEOUT_MS: "1000" }, async () => {
+        const response = await callTool("vibooks_invoke", {
+          method: "post",
+          route: "/v1/books/{book_id}/entries",
+          path: { book_id: "book 1" },
+          body: { memo: "test" },
+          confirmMutation: true,
+        });
+        assert.doesNotMatch(JSON.stringify(response), /"transport": "local_api"/);
+      });
+    } finally {
+      ChildProcess.prototype.kill = realKill;
+    }
+    assert.notEqual(await readFile(log, "utf8"), "", "vibooks-cli was started");
+    assert.equal(server.requests.some((request) => request.method === "POST"), false, "the write was not sent again");
   });
 });

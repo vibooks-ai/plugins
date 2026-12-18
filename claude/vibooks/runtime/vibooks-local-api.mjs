@@ -19,6 +19,11 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const NO_PROTOCOL_PATHS = new Set(["/", "/health", "/api/health", "/api/discovery"]);
 const READ_ONLY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization"]);
+// Headers that set the connection or the message framing; the plugin sets these itself.
+const FRAMING_HEADERS = new Set([
+  "connection", "content-length", "expect", "host", "keep-alive", "proxy-connection",
+  "te", "trailer", "transfer-encoding", "upgrade",
+]);
 const HTTP_TOKEN_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const PATH_PARAMETER_PATTERN = /\{([^}]+)\}/g;
 
@@ -454,6 +459,9 @@ function checkedHeaders(headers) {
     }
     if (CREDENTIAL_HEADERS.has(key.toLowerCase())) {
       throw new LocalApiError(`Do not pass ${key} manually; the plugin applies the saved Vibooks agent token.`);
+    }
+    if (FRAMING_HEADERS.has(key.toLowerCase())) {
+      throw new LocalApiError(`Do not pass ${key}; the plugin sets the connection and message framing itself.`);
     }
     output[key.toLowerCase()] = value;
   }
