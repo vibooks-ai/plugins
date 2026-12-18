@@ -19,6 +19,7 @@ advice substitute.
 - Chart-of-accounts rules
 - Tax control accounts and tax codes
 - GST/HST returns
+- Provincial sales tax (QST, PST, RST)
 - Accountant handoff package
 - Suggested optional accounts
 - Account numbering guidance
@@ -624,8 +625,15 @@ delivery separately, and never label email or portal delivery as paper. The
 ordinary 2026 CRA XML return remains unavailable
 until a final package for its intended 2027 processing window is separately
 verified. Do not describe a preview, saved PDF or XML as CRA accepted, or mark
-the year complete merely because totals balance. The verified RL-1 filing
-package remains unavailable.
+the year complete merely because totals balance.
+
+Vibooks produces no RL-1 slip or RL-1 XML: Revenu Québec accepts RL-1 slips
+made by software only from software it has authorized for the tax year (an
+authorization number on copies 1 and 2), and Vibooks is not authorized. The
+RL-1 preview is data to review. Tell the person to prepare the RL-1 slips and
+summary in Revenu Québec's My Account for businesses or on its RL-1 form (more
+than five slips must be filed online), or to have an authorized payroll
+provider produce them; never present a preview or a printout as an RL-1 slip.
 
 ### Employees Who Have Not Given Their SIN
 
@@ -986,10 +994,213 @@ Follow the generic tax-return workflow in
 - `adjustments` correct earlier returns: the person files those corrections
   with the CRA (My Business Account, Adjust a return), never on the current
   form
-- a combined GST+QST code produces one Vibooks return; the person files the
-  QST part separately with Revenu Québec
+- a Québec book's GST and QST: see Provincial Sales Tax (QST, PST, RST)
+  below
 - whether a filed return was prepared from a tax-account balance that held
   supplier advances or customer deposits is a question for the accountant
+
+## Provincial Sales Tax (QST, PST, RST)
+
+Provincial sales tax is a separate registration from GST/HST. Vibooks keeps it
+on the book as `regional_tax_registration_status` (`unknown`,
+`not_registered` or `registered`) for Québec (QST), British Columbia and
+Saskatchewan (PST) and Manitoba (RST); the answer is stored with the province
+it was given for. Ask the person; never infer it from GST/HST registration.
+`unknown` is always accepted. When country defaults are applied, an
+`unknown` QST answer follows the GST/HST answer, and an `unknown` PST or RST
+answer sets up purchases only (the tax paid stays in cost, nothing is charged
+on sales) until the person answers.
+
+How Vibooks treats each tax:
+
+- in a Québec book, GST and QST are reported together on one return with
+  Revenu Québec; a return's `totals_by_tax` gives the `gst_hst` and `qst`
+  figures, and `net_tax` is their sum
+- PST and RST, and QST in a book outside Québec, are filed with the province,
+  not on the GST/HST return: their sales components carry
+  `filed_separately: true` and post to their own `tax_payable` account
+  (`PST Payable`, `RST Payable`, `QST Payable`); the return never reports,
+  settles or nets them, and the tax summary shows them as
+  `separately_filed_tax_total`
+- PST and RST paid on purchases, and QST paid by a book outside Québec, cannot
+  be claimed back: those purchase components carry `recoverable: false` and no
+  account, so the tax stays in the cost of what was bought; for a fixed asset,
+  enter that tax in the asset's register `cost` too (a 1,000.00 machine with
+  7% PST the book cannot recover has a register cost of 1,070.00), so the
+  register and its depreciation agree with the ledger
+- in a Canadian book every component reads `resolved_tax_identity`
+  (`gst_hst`, `qst`, `pst`, `rst` or `unclassified`); a return lists any
+  `unclassified` figures as such and never splits them
+
+Return reads to act on (Canadian books only):
+
+- `tax_identity_review_needed` with `unclassified_tax_code_ids` or
+  `province_mismatch_tax_code_ids` on a draft: tell the person which codes are
+  involved before they rely on the GST and QST figures; do not split
+  `unclassified` figures yourself
+- a code in `province_mismatch_tax_code_ids` files QST as another province
+  would; nothing is rewritten, so set it inactive and use a code that fits
+  the book's province
+- `identity_review_warning` with `next_action: "correct_with_cra"` on a filed
+  return: that return reported amounts on unidentified codes; if part of them
+  was provincial sales tax, the filed return is corrected with the CRA, never
+  by editing it in Vibooks
+- `totals_by_tax: null` on a return filed before 1.6.8 means "not recorded";
+  do not recompute it
+
+### Recording the provincial return payment
+
+Vibooks prepares and settles only the GST/HST return. When the person files
+the PST or RST return with the province (or QST outside Québec with Revenu
+Québec) and pays it, record the payment with a manual journal entry dated the
+payment date:
+
+- debit the provincial payable account (for example `PST Payable`) by the
+  amount filed
+- credit the bank account by the amount paid
+- credit `Other Income` with any commission the province allows for filing on
+  time (the payable is debited by the full amount filed, so the bank credit
+  plus the commission equals it)
+
+Tax accounts are not control roles, so this entry raises no control-account
+acknowledgement. Do not prepare a Vibooks tax return to pay provincial tax.
+
+### Non-standard registrations: hand-made codes
+
+The preset codes cover the common cases. For anything else, create the code
+through `POST /v1/books/{book_id}/tax-codes` with explicit `sales_rule` and
+`purchase_rule` components, setting `tax_identity`, `recoverable` and
+`filed_separately` on each component; every refusal names the component's
+field path (for example `sales_rule.components[1].tax_identity`). Rates are
+decimals (`0.050000` is 5%), and a `tax_identity` with a rate that is not a
+current rate for that tax is refused with `rate_inconsistent`. Set the book's
+province first: `tax_identity` is refused with `region_required` while it is
+unknown.
+
+- a Québec GST registrant that is not registered for QST: a purchase code
+  with GST recoverable on the GST/HST recoverable account and QST as
+  `tax_identity: "qst"`, `recoverable: false`, no account
+- a QST registrant that is not registered for GST/HST: the mirror case, with
+  QST reported and GST `recoverable: false`
+- PST registration with another province: a hand-made code with that
+  province's PST rate, `tax_identity: "pst"` and `filed_separately: true` on
+  its own payable account (for example `PST Payable (SK)`); its return note
+  names that province's ministry, not the book's
+
+A provincial component filed separately never shares an account with a tax
+reported on the GST/HST return.
+
+### Classifying a hand-made code, and correcting documents when it is refused
+
+A code made by hand before 1.6.8 has components without `tax_identity`; in a
+Canadian book they read `resolved_tax_identity: "unclassified"`, and a draft
+return lists their figures as `unclassified`. The task item
+`unclassified_provincial_component` (task family
+`regional_sales_tax_setup_review`) names each such code. Only the person
+knows which tax each component is: ask them, never infer it from an account
+name or a rate.
+
+1. Preview with
+   `POST /v1/books/{book_id}/tax-codes/{tax_code_id}:classify-components-preview`
+   and `{components: [{side, code, tax_identity}]}` (`gst_hst`, `qst`, `pst`
+   or `rst`) for each component without an identity. It writes nothing and
+   needs the `read` scope. Vibooks sets `filed_separately` itself where it is
+   required (a sales PST or RST component, or QST in a book outside Québec).
+2. Show the person `resulting_rules`, `cutoff_return` (the latest filed
+   return: everything it and earlier returns took in keeps its meaning),
+   `separately_filed_from_next_return` and `filed_returns_including_component`
+   (provincial tax that filed returns already included: those returns are
+   corrected with the CRA, never in Vibooks).
+3. When `accepted` is true, send
+   `POST …/tax-codes/{tax_code_id}:classify-components` with the same
+   `components`, the preview's `plan_fingerprint` and the person's own
+   `reason` (an `Idempotency-Key` header; the `admin` scope). On Standard and
+   Strict, send the preview's `approval_request` to `POST …/approvals` with
+   the person's reason instead, and execute with `approval_id` once a second
+   person has approved it. A `409 TAX_CLASSIFICATION_STALE` means a line was
+   posted or a return filed since the preview: show the fresh preview it
+   carries and ask again.
+
+A classification only adds identities. It never changes an identity already
+set, a rate, an account or `recoverable`; a code set up wrongly is set
+inactive and replaced, not edited.
+
+When the preview is refused (`accepted: false`), read `blocked`:
+
+- `account_not_tax_payable`: the provincial payable account is not a
+  `tax_payable` account. Send the `next_action`,
+  `PATCH /v1/books/{book_id}/accounts/{account_id}` with
+  `{report_category: "tax_payable"}` (routine), then preview again.
+- `region_required`: the book's province is not known. Ask the person and
+  set the book's region first; never guess it.
+- `rate_inconsistent`, `TAX_COMPONENT_ACCOUNT_SHARED` or
+  `TAX_COMPONENT_RECOVERABLE_PROVINCIAL`: the code cannot be classified. Do
+  not choose another identity to get past the refusal, and never label a
+  component with a tax its rate does not support. Correct the documents the
+  preview lists in `open_documents`, then set the code inactive.
+
+Correcting the listed documents (the task item and the desktop's classify
+dialog show the same path):
+
+- Use the preview's `replacement`. With `kind: "existing"` it names a code
+  of the book (set it active first if its status is `inactive`). With
+  `kind: "create"`, send its `requests` in order: an account that an earlier
+  request creates appears in the tax-code body as `"$account:<code>"`, or as
+  `"$account:#<n>"` when that account body has no code (`<n>` is its
+  zero-based position in `requests`); replace it with the id that request
+  returned. With
+  `replacement_unavailable`, Vibooks cannot name a code (for example the rate
+  fits no single provincial tax): ask the person, with their accountant,
+  which code the documents need. Never fall back to the book's own preset for
+  another tax, or to `GST5`, by judgment. `regional_registration_note: true`
+  means the book is not recorded as registered for that province's tax: ask
+  the person whether they are registered before charging it.
+- `correction: "replace"`: send the document's `:replace` action (invoices,
+  bills, expenses, sales receipts) with the replacement code on the lines and
+  **no date fields**, so the correction keeps the original's document and
+  posting dates. Paid documents are replaced the same way; their payments
+  stay applied.
+- `correction: "unapply_replace_apply"`: unapply the vendor credit, replace
+  it, then apply it again. `cancel_refunds_unapply_replace_apply`: cancel its
+  refunds first, then do the same.
+- `correction: "reverse_reenter"` (a credit note or a tax-coded journal
+  entry): `POST …/entries/{entry_id}:reverse` with `reversal_date` equal to
+  the original's posting date and the person's reason, then enter it again on
+  the same date with the replacement code.
+- Only when `period_closed` is true, send the preview's
+  `proposed_posting_date` (or use it as the `reversal_date`); the correction
+  then lands in that open period, and the old and new amounts may fall on
+  different returns. Reopening the period, where the book allows it, avoids
+  the split.
+- A document with `late_for_return_id` belongs to a filed period but was
+  posted after that return was filed; correct it the same way.
+- Lines dated before the first Vibooks return (`pre_history_lines`) are never
+  corrected and are not listed.
+- Then set the old code inactive
+  (`PATCH …/tax-codes/{tax_code_id} {status: "inactive"}`) and use the
+  replacement for new documents.
+
+The task item `tax_identity_province_mismatch` (a code that files a tax as
+another province would) follows the same correction path with its own
+`lines_after_cutoff` and `replacement`.
+
+### QST input tax refunds claimed outside Québec
+
+A book outside Québec treats purchase QST as non-recoverable, so it sits in
+the cost of the line. When the person, registered for QST under the general
+system, claims the input tax refund on their QST return with Revenu Québec,
+record it with a manual journal entry dated the QST return's filing date:
+
+- debit the account the refund is received into, or `QST Payable` when the
+  refund reduces QST owing
+- credit the account that carries the cost: the same expense account for an
+  expensed purchase, or the asset account for inventory or a fixed asset
+
+A fixed asset's register `cost` cannot be changed after it is created, so the
+register and the ledger would then differ by the refund. Enter the asset's
+register cost net of the refund the person will claim when creating it. For an
+asset already created at the gross cost, ask the person to review it with
+their accountant.
 
 ## Accountant Handoff Package
 

@@ -571,6 +571,17 @@ correction.
   default first, or `:reset` the built-in. A default set before App 1.6.5 that
   is incomplete keeps rendering, with a `TEMPLATE_MISSING_REQUIRED_CONTENT`
   warning in the render result's `warnings`
+- a document loads nothing from the internet (App 1.6.8): the desktop's
+  preview, print and macOS PDF never fetch a picture, style sheet or font a
+  template links to by address. Embed pictures in the template as `data:` URLs
+  (`<img src="data:image/png;base64,..." alt="{{company_name}}">`, PNG, JPEG,
+  GIF or WebP; the whole template stays within 256 KB). Linked files are
+  advisory, never refused: `content_check.external_references` lists up to 20
+  (`{source, value}`) and `external_reference_count` gives the total, and
+  `:render` adds a `TEMPLATE_REFERENCES_EXTERNAL_FILES` warning (its `tokens`
+  is empty; `references` lists them). A linked file does not affect
+  `complete` or `:setDefault`, and the render `html` is unchanged; tell the
+  person the linked logo will not print and offer to embed it
 - every built-in begins with `<!-- vibooks-builtin: <id> r<revision> -->`; keep
   that line in a copy. `builtin_base.changed_since_copy` tells you the built-in
   changed since the copy was made; render the built-in to compare before

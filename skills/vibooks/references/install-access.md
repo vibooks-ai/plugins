@@ -6,7 +6,7 @@
 - App package and CLI roles
 - Install or reuse Vibooks
 - Confirm local desktop startup
-- Install `vibooks-cli`, and what to do when it cannot run
+- Install `vibooks-cli`, or work without it through the local API
 - Connection and secret handling, tokens and approvals
 - Backup, restore and deletion
 - Statutory exports
@@ -36,7 +36,9 @@ API for bookkeeping, verification, token enrollment, and self-description.
 - use the desktop or headless product package for install, launch, restart,
   update, and clean removal
 - use `vibooks-cli` for discovery, authentication, book bootstrap,
-  bookkeeping mutations, and verification
+  bookkeeping mutations, and verification where it runs; where it is not
+  installed or cannot run, the local API does all of these (see
+  "Without `vibooks-cli`: the local API")
 - use the desktop UI for visual review, owner-driven setup, and token handoff
   when a person is operating Vibooks
 - do not replace the official app package with ad hoc binaries copied from
@@ -272,16 +274,17 @@ Preferred install order:
 
 Do not use `npx` as the primary install path for `vibooks-cli`.
 
-### When `vibooks-cli` cannot run
+### Without `vibooks-cli`: the local API
 
-Use this only when the official `vibooks-cli` cannot run on the computer, for
-example when Windows Smart App Control blocks `vibooks-cli.exe`. Never ask the
-person to turn off Smart App Control or any other security control to run the
-CLI; it protects their computer.
+This is the second of two equal ways to reach Vibooks. `vibooks-cli` is
+recommended where it is installed and runs. Use this path when it is not
+installed or cannot run, for example when Windows Smart App Control blocks
+`vibooks-cli.exe`. Never ask the person to turn off Smart App Control or any
+other security control to run the CLI; it protects their computer.
 
-`vibooks-cli` is a client of the same local API, so call that API directly
-instead. Direct calls change only the transport: every other rule in this
-skill still applies.
+`vibooks-cli` is a client of the same local API. Calling that API directly
+changes only the transport: every other rule in this skill still applies. On
+first use, follow the steps below in order; a first run needs nothing else.
 
 1. Keep the Vibooks desktop app running.
 2. Load the connection from the token file the desktop saves for agents, inside
@@ -334,13 +337,23 @@ skill still applies.
      whether it can approve), `GET /api/entitlements`, `GET /v1/books`, and
      `GET /v1/books/{book_id}/tasks` for each book you will work in (see
      "Open Tasks In Each Book" in the skill)
+   - license status: `GET /api/license/status`
+   - trial: `POST /api/license/trial/eligibility` with
+     `{"request_id": "<new uuid>"}` says whether a trial can start; then
+     `POST /api/license/trial` with
+     `{"book_country": "<CA, US or another country code>", "request_id": "<new uuid>", "reason": "<the person's words>"}`,
+     the same go-ahead as `vibooks-cli license start-trial --reason`: send it
+     only after the person agrees to start the trial (without `reason` the
+     answer is `CONFIRMATION_REQUIRED`, step 6). Then read
+     `GET /api/license/status` and continue only when the license is active
    - `ops`, `describe` and `schema`: `GET /api/discovery` and its
      `learn_how_to_call`, then `GET /v1/describe?route=<path>&method=<METHOD>`
      and `GET /v1/schemas/<name>`; prefer them to the full `GET /v1/openapi`
    - any other command: the API operation it stands for, found the same way;
      read an operation's required fields before calling it
-   - commands the person runs or that have no API (`license activate`,
-     `license activations`, `license release-device`, `desktop configure`,
+   - commands the person runs or that have no API path for an agent
+     (`license activate`, `license activations`, `license release-device`,
+     `desktop configure`,
      `desktop start`, `auth export-session`, `--as-person`): have the person
      use the Vibooks desktop app instead, such as its License page. Never ask
      for a license key and never edit Vibooks state files to imitate them
@@ -349,10 +362,12 @@ skill still applies.
    go-ahead"); after `needs_other_person`, leave the request pending and do
    not retry.
 
-The Vibooks agent plugin's MCP tools run `vibooks-cli`, so they fail the same
-way on that computer. When you call the API directly in plugin mode, keep the
-plugin's write rule: make a write only when the person has authorized that
+The Vibooks agent plugin's MCP tools use `vibooks-cli` when it runs and
+otherwise call the same local API themselves, with the connection in
+`vibooks-agent.env`; their answers say which transport they used. The plugin's
+write rule holds on both: make a write only when the person has authorized that
 write, and keep read-only workflows, such as reviewing books, to `GET` calls.
+If you call the API yourself in plugin mode, keep the same rule.
 
 ## Check Whether A Newer Official Build Exists
 
@@ -726,7 +741,7 @@ Switch to Light only after the person says yes, as a lowering above.
 - identity is the token's principal; Vibooks ignores an `X-Principal-Id`
   header, and `vibooks-cli` no longer sends one
 - never ask for or print anyone's token, read a token only to load the saved
-  agent token without showing it (see "When `vibooks-cli` cannot run"), and
+  agent token without showing it (see "Without `vibooks-cli`: the local API"), and
   never open `vibooks-person.env`
 
 For repeated CLI work in the same macOS session:
@@ -792,7 +807,7 @@ Saved API-token storage model:
 
 Treat `vibooks-agent.env`, `vibooks-headless.env` and the person's
 `vibooks-person.env` as secret files; the agent never displays them, loads
-`vibooks-agent.env` only as "When `vibooks-cli` cannot run" says, and never
+`vibooks-agent.env` only as "Without `vibooks-cli`: the local API" says, and never
 opens `vibooks-person.env`.
 `credentials.json` remains metadata-only for headless discovery.
 

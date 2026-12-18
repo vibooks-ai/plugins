@@ -16,7 +16,7 @@ description: >
   AI-assisted Vibooks bookkeeping against original source evidence in a clean
   review workspace without reusing prior extraction artifacts.
 metadata:
-  skill_version: 1.6.6
+  skill_version: 1.6.7
   source_repo: vibooks-ai/skills
   update_check: https://vibooks.ai/skills/manifest.json
   install_command: npx skills add vibooks-ai/skills --skill vibooks -g
@@ -305,11 +305,13 @@ direct mutation of Vibooks storage.
   resource identifiers, or storage mechanism unless the user asks
 - before a later write, verify that the active company and book still match the
   remembered choice; stop and ask before switching or writing to a mismatch
-- start with `vibooks-cli doctor --json`
+- reach Vibooks one of two equal ways: `vibooks-cli` where it is installed and
+  runs (recommended), otherwise the local API directly, as the install/access
+  reference's "Without `vibooks-cli`: the local API" says; start with the readiness check
+  (`vibooks-cli doctor --json`, or its API equivalent there)
 - if `vibooks-cli` cannot run on the computer (for example Windows Smart App
-  Control blocks it), never ask the person to weaken a security control; call
-  the local API directly as the install/access reference's "When `vibooks-cli`
-  cannot run" says
+  Control blocks it), never ask the person to weaken a security control; use
+  the local API path
 - if local loopback reachability is being checked from an agent sandbox or
   restricted execution environment, treat in-sandbox localhost failures as
   untrusted until the same check is rerun with the installed `vibooks-cli` in
@@ -373,14 +375,17 @@ direct mutation of Vibooks storage.
 1. Ensure the official Vibooks product is installed or install it from the
    official Vibooks endpoints. On macOS, prefer
    `brew install --cask vibooks-ai/tap/vibooks`.
-2. Ensure `vibooks-cli` is installed. On macOS, prefer
-   `brew install vibooks-ai/tap/vibooks-cli`.
+2. Install or reuse `vibooks-cli` where it runs (recommended). On macOS,
+   prefer `brew install vibooks-ai/tap/vibooks-cli`. If it is not installed or
+   cannot run, skip it: every step below has a local-API path (install/access,
+   "Without `vibooks-cli`: the local API").
 3. Start or reuse the installed Vibooks app or headless service.
 4. If this is a first-run local desktop install, explicitly confirm local
    desktop startup before waiting for the API.
-5. Run `vibooks-cli doctor --json`. If the agent is in a restricted sandbox and
-   localhost probes fail, rerun the installed CLI outside the sandbox before
-   treating the result as a Vibooks bug.
+5. Run the readiness check: `vibooks-cli doctor --json`, or its local-API
+   equivalent. If the agent is in a restricted sandbox and localhost probes
+   fail, rerun the check outside the sandbox before treating the result as a
+   Vibooks bug.
 6. If authenticated readiness, entitlement, or trial state is missing, follow
    the install/access reference before doing bookkeeping work.
 7. Discover the API or bootstrap the book as needed, then use first-class
@@ -389,11 +394,12 @@ direct mutation of Vibooks storage.
 
 ## First Use And Reuse
 
-- first-time use: install Vibooks and `vibooks-cli`, confirm local desktop or
-  headless startup, install the local `vibooks` skill when entering from the
-  web copy, run `vibooks-cli doctor --json`, complete token and entitlement
-  setup, then bootstrap the company or book before routine posting
-- later reuse: start by rerunning `vibooks-cli doctor --json`, confirm the
+- first-time use: install Vibooks (and `vibooks-cli` where it runs), confirm
+  local desktop or headless startup, install the local `vibooks` skill when
+  entering from the web copy, run the readiness check, complete token and
+  entitlement setup (a trial starts from the CLI or the API), then bootstrap
+  the company or book before routine posting
+- later reuse: start by rerunning the readiness check, confirm the
   discovered local install still belongs to the current Vibooks bundle, review
   entitlement state only when it matters, then continue with the existing book
   using first-class workflows and verification checks, after reading its open

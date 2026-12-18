@@ -57,6 +57,11 @@ Rules:
 - use `sales_rule` and `purchase_rule` when the tax treatment is compound,
   reverse-charge, withholding, or otherwise asymmetric between sales and
   purchases
+- a code given as rules covers only the sides you give (from App 1.6.8): a
+  side you leave out is `out_of_scope`, so give both rules for a code used on
+  sales and purchases. A code saved earlier with only a `sales_rule` has a
+  zero-rated purchase side; if it should not be used on bills, set its
+  `purchase_rule` to `null` after the person agrees
 - use one tax code for the real statutory treatment and keep claimability
   choices on the document line with `tax_claimable_ratio`; do not clone tax
   codes just to express partial recoverability
