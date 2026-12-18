@@ -4,6 +4,15 @@ All notable changes to the Vibooks Agent Plugin are documented here.
 
 ## [Unreleased]
 
+## [0.8.9] - 2026-12-18
+
+- Bundles the Vibooks skill 1.6.7 for App 1.6.8:
+  - Canadian provincial sales tax: QST, PST and RST codes and their treatment, separate GST and QST lines on Québec returns, the separately filed PST or RST, classifying a hand-made combined tax code and correcting documents when the classification is refused, and non-recoverable provincial tax in a fixed asset's cost.
+  - vibooks-cli and the local API are two equal paths, including trial start and licence reads through the API.
+  - Documents load nothing from the internet: embed pictures and read `external_references`.
+  - A tax code given as rules covers only the sides given.
+  - Vibooks produces no RL-1 slip, because Revenu Québec requires authorized software.
+
 ## [0.8.8] - 2026-12-10
 
 - Prepares the Claude wrapper for the Claude plugin directory:
