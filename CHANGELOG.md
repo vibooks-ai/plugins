@@ -4,6 +4,13 @@ All notable changes to the Vibooks Agent Plugin are documented here.
 
 ## [Unreleased]
 
+- Bundles the Vibooks skill 1.6.8 for App 1.6.9:
+  - United States: sales tax by state agency with its own returns and payments, the tax classification with its chart template and tax return lines, and 1099-NEC contractor totals.
+  - One receipt or payment for several invoices or bills, bank statement import and matching, and what to check again after a correction.
+  - Credit notes, vendor credits and tax in foreign currencies; corrections that keep accounts, dimensions and attachments.
+  - Purchases without a receipt, asset or expense, and the order of requests that sets up a new book.
+  - App 1.6.9 refuses request fields it does not know: read the operation's schema before a write.
+
 ## [0.8.10] - 2026-12-18
 
 - `vibooks-cli` becomes optional (App 1.6.8):
