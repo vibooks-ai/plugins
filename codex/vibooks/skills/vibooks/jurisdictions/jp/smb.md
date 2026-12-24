@@ -214,7 +214,8 @@ Current product support:
   independent report files, and JSON payload include only those reports
 - leave `basis` unset for the normal accrual-basis package; pass `basis = cash`
   or `basis = tax` only when the tax accountant explicitly requests that basis
-  for the Profit and Loss and Balance Sheet sections
+  for the Trial Balance, Profit and Loss and Balance Sheet sections; the general
+  ledger and journal entries stay the source entries (accrual)
 - in the desktop app, use `Reports > Accountant Package` and select `Full
   fiscal year` for year-end tax-accountant delivery unless the tax accountant
   asks for an interim or custom review period, then leave all workpapers

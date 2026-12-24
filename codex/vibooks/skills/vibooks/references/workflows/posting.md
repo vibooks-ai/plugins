@@ -2,6 +2,7 @@
 
 ## Contents
 
+- Request rules
 - Hard accounting rules
 - Source-document extraction and visual confirmation
 - Resource-creation defaults
@@ -17,6 +18,65 @@
 - Common posting patterns
 - Opening balances
 
+## Request Rules
+
+- Send only the body fields and query parameters the operation declares
+  (`/v1/schemas/{name}`, `/v1/describe`, or `vibooks_schema`). Anything else is
+  refused with `UNKNOWN_FIELD`, and nothing was recorded or computed. One
+  refusal lists every problem: fix them all before retrying, and never retry
+  the same request.
+- For each `details[]` entry, read `declared_fields` (and `declared_at` when it
+  is set) and choose the field whose **meaning** is what you intended.
+  `suggested_field` is only an `_id` or spelling-variant match; check it
+  against the schema before you resend it. If no declared field means what you
+  intended, the operation does not support it: tell the person instead of
+  guessing. `not_supported` means the field was removed; the message names what
+  to use.
+- A write to a path that is no operation, usually an action suffix that is
+  missing or misspelt (`entries/{id}` or `entries/{id}:pots` instead of
+  `entries/{id}:post`), is refused with `VALIDATION_FAILED` and
+  `details[0].code` `UNKNOWN_OPERATION`; nothing was done. Check the suffix
+  against `/v1/openapi`, or send `OPTIONS` to the path. An action colon sent
+  percent-encoded (`%3Apost`) is the same operation as `:post`.
+- Fields you read from a record (`id`, totals, `status`) are not part of a
+  write: drop them. Send read-only fields (`tax_detail`, `tax_treatment`) only
+  unchanged. `READ_ONLY_FIELD` means you changed a value Vibooks calculates; the
+  refusal shows the stored and the sent value.
+- Tax rates are fractions (7.75% is `0.0775`). `TAX_RATE_NOT_A_FRACTION` gives
+  the corrected value when there is one; confirm it with the person.
+- `TAX_CODE_RATE_INVALID` means the tax code itself was saved with a percent in
+  a fraction's place (`7.75` for 7.75%); Vibooks will not compute tax from it for
+  a new document. The tax-code reads flag such a code `rate_not_a_fraction`.
+  Ask the person to confirm the intended rate, then supersede the code with the
+  corrected fraction (`POST /v1/books/{bookId}/tax-codes/{taxCodeId}:supersede`);
+  existing documents, filings and amount-based credit notes keep working.
+- Every list takes `limit` and `cursor`; with either, the answer carries `page`:
+  follow `page.next_cursor` until `page.has_more` is false, with the same filters
+  and sort as the first page; only `limit` may change. If a cursor is refused (it
+  is after an upgrade), start again without it. Reports take only
+  their own parameters: the trial balance takes `as_of`, the payroll ledger and
+  liability summary take `date_from` and `date_to`.
+- What to send instead of a refused field:
+  - a credit note (`:credit-note`) always takes its invoice's currency: leave
+    `currency` out and, for a foreign-currency invoice, send `exchange_rate`
+    only;
+  - `:replace-tax-code` is routine and takes no `approval_id`;
+  - change the tax mode with a new policy version (`effective_from`), not with
+    `tax_mode` on `PATCH policies:effective`;
+  - an attachment's `size`, if sent, is the file's size in bytes, or leave it
+    out;
+  - search (`/api/search`) needs `q`;
+  - an employer payroll identity is always Canadian and active: leave out
+    `country` and `status`;
+  - an FX remeasurement takes `as_of`, `rates` and `rate_source` only (its
+    journal's source reference is set for you);
+  - a new pay-statement profile is always active: leave out `status`;
+  - a pay-statement correction preview takes the correction without
+    `correction_fingerprint`; send the fingerprint it returns only to
+    `commit-correction`;
+  - the accountant handoff read takes no `limit`;
+  - file a tax return with `POST /v1/books/{bookId}/tax-returns/{id}:file`.
+
 ## Hard Accounting Rules
 
 - use first-class business-document workflows before manual journals
@@ -30,6 +90,9 @@
   corrected amount. With `limit: book` the book's posting scale is the limit,
   as for USD cents in a whole-yen book: record whole units or use a book whose
   posting scale allows cents
+- send a list as an array and a flag as `true` or `false`, never as text. App
+  1.6.9 refuses another type with `VALIDATION_FAILED` and the field's path;
+  earlier versions could ignore the field and post something else
 - a line that sends `amount_total` with `quantity` and `unit_price` must have
   the total equal quantity × unit price rounded to the currency (net of tax in
   tax-exclusive books, gross in tax-inclusive books; `VALIDATION_FAILED`
@@ -121,11 +184,17 @@
   `entries/{entry_id}:reverse`, set `reversal_date` instead; if the
   workflow-specific date is optional and omitted, Vibooks defaults it to
   today
-- a closed period locks every date before it, even a period that still shows
-  open; a posting dated before it is refused with `PERIOD_CLOSED` naming the
-  closed period. Reopen periods from the latest back
-  (`PERIOD_REOPEN_OUT_OF_ORDER` otherwise) before posting a back-dated
-  correction
+- to choose a posting date, read `GET /v1/books/{book_id}/periods` and choose a
+  date in a period whose `posting_status` is `open`, not one whose `status` is
+  `open`: `status` is the period's own close, and a closed period also locks
+  every date before it (`PERIOD_CLOSED`, naming the closed period, the last
+  locked day and the request that reopens it). Offer the person both ways: a
+  date in an open period, or reopening the period.
+  `locked_by_period_id` names the later period that locks this one. Reopen
+  periods from the latest back (`PERIOD_REOPEN_OUT_OF_ORDER` otherwise) before
+  posting a back-dated correction. A Core before App 1.6.9 answers no
+  `posting_status`; there, take a date after the latest closed or soft-closed
+  period
 - `assignment_date` must be on or after the receipt or payment date and every
   invoice, bill or opening balance it settles; a replacement invoice or bill's
   `issue_date` may not be later than the earliest receipt, payment or
@@ -155,6 +224,35 @@
   adjustment, payroll or fixed-asset run, vacation calculation or recognition
   line needs the person's go-ahead first: ask in one sentence and send their
   words as `reason` (see Approvals in `references/install-access.md`)
+- a tax code's rate, direction and accounts never change once it is used in
+  posted entries (`TAX_CODE_LOCKED`); every tax code read says so with
+  `posting_locked: true` (read it; drafts never lock a code), and posted
+  documents keep the tax they posted. To correct a wrong rate from now on,
+  supersede the code with the
+  person's go-ahead: `POST /v1/books/{book_id}/tax-codes/{tax_code_id}:supersede`
+  with `rate` as a fraction (`0.1035` for 10.35%: the new code copies the old
+  one's rules, treatment, accounts and stated identity, and changes only the
+  rate; optional `code`, default the old code with `-2`, and `name`, default the
+  old name marked "(corrected)"; refer to codes by id or code) or with
+  `replacement_tax_code_id` (an active code serving the same sides, never one
+  that was itself replaced). A code with several taxes on one side, or with
+  different sales and purchase rates, takes `sales_rule` and `purchase_rule`
+  instead of `rate` (`TAX_CODE_RULES_REQUIRED`). Before asking, read
+  `GET …/tax-codes/{tax_code_id}` and tell the person what `open_uses` counts
+  will move and how many stay for review. The old code becomes inactive; item
+  defaults, unposted draft entries and recurring templates move to the
+  replacement (`items_moved`, `draft_entries_moved`,
+  `recurring_templates_moved`), and a moved draft's open posting approval
+  expires (ask for a new one). A draft or template that already holds amounts
+  at the old rate (a line on the code with a stored `tax_detail` or a typed
+  `tax_amount_override`, or a line on one of the code's tax accounts, untagged
+  or tagged with the code, such as a hand-typed tax leg) stays on the old code and is listed in
+  `draft_entries_not_moved` / `recurring_templates_not_moved`: correct each
+  with the person before it is used (posting it is refused
+  `TAX_CODE_INACTIVE` until then).
+  Documents already posted at the wrong rate are corrected separately (void,
+  replace or credit note), only with the person's approval. A code not yet used
+  is corrected with `PATCH …/tax-codes/{tax_code_id}`
 - financial reports follow posted entry dates, not the current document status
   alone
 
@@ -226,8 +324,8 @@ Default priority:
   source materials clearly establish the party and that master record is needed
 - create `items` when repeated products, services, or purchase categories
   clearly need reusable default accounts, tax codes, or prices
-- use `bank-lines` for real bank, debit-card, and credit-card statement lines
-  when the materials are statement evidence
+- use `bank-lines:batchCreate` for real bank, debit-card, and credit-card
+  statement lines when the materials are statement evidence
 - prefer first-class document workflows over manual journals when the materials
   support them
 - populate as many fields as the materials support, but do not invent parties,
@@ -250,9 +348,50 @@ Choose the first-class sale before preparing lines:
   remain open
 - use a `sales-receipt` for a sale paid immediately; do not create an invoice
   and an immediate receipt merely to imitate a cash sale
-- when cash arrives after an invoice, create a `receipt` and use
-  `receipt:apply`; applying the receipt settles AR and does not recognize the
-  sale a second time
+- when cash arrives after invoices, read `workspaces/receive-payment` for the
+  customer (with `payment_date` and `amount`), decide which invoices the money
+  pays from the remittance or the person, and create the `receipt` with
+  `applications` in one request. Do not create an unapplied receipt and apply
+  it later unless you do not know yet what it pays (then `receipt:apply` it
+  when you do). `suggested_applications` fills the oldest due first; use it
+  only when the evidence or the person confirms it. Applying settles AR and
+  does not recognize the sale a second time. The same holds for bills:
+  `workspaces/pay-bills` for the vendor, then a `payment` with `applications`
+- the workspaces list every open invoice (bill) on the account
+  (`ar_account_id` / `ap_account_id`, by default the party's or the book's)
+  issued on or before the payment date; later ones are only counted
+  (`later_documents`). The party's open documents on other control accounts
+  are reported per account and currency in `other_accounts`: never tell the
+  person nothing is open while it lists any. Such a document is paid by a
+  receipt (payment) on its own account: read the workspace again with that
+  `ar_account_id` (`ap_account_id`) and send it on the create. On
+  `AR_ACCOUNT_MISMATCH` or `AP_ACCOUNT_MISMATCH`, send the account the
+  refusal names. An
+  opening-balance entry with an amount left to collect is listed in
+  `opening_balances` and never suggested: to collect it, send that item as
+  `{opening_balance_entry_id, amount}`
+- put the check, ACH, wire, EFT or Interac number in the receipt's or
+  payment's `reference`, and the number printed on the vendor's invoice in the
+  bill's `vendor_invoice_number` (`bill_number` stays system-generated and is
+  refused when sent). On `DUPLICATE_VENDOR_INVOICE_NUMBER` (also from `:reopen`
+  of a void bill), stop and ask: it
+  usually means the bill is already recorded; send
+  `allow_duplicate_vendor_invoice_number: true` only after the person confirms
+  it is a different bill. To correct only the number later, use
+  `:set-reference` on the bill, receipt or payment (allowed in a closed period:
+  nothing posts)
+- from a bank or card statement line, use `bank-lines/{lineId}:create-receipt`
+  (`:create-payment`) with `applications` and `reference`; the created receipt
+  (payment) is applied at once and the line is matched to it. Do not follow
+  these actions with `:apply` for the same items
+- for who owes what, read `reports/ar-aging-by-customer` (and
+  `reports/ap-aging-by-vendor`) as of a date: one row per party with its ages
+  and open documents, totals tied to the control account; `ar-ap-aging` gives
+  the side totals
+- to pay a credit-card balance, create a `transfer` from the bank account to
+  the card account. Never record a card payment as a vendor `payment` (it
+  creates a vendor advance); if one was, cancel that payment and record the
+  transfer
 - a receipt (payment) that settles invoices (bills) when it is recorded names
   them in `applications` on create (`[{invoice_id|bill_id, amount}]`); it is
   applied at once. To collect an opening balance, name the opening-balance
@@ -350,7 +489,8 @@ an order reference they asked for; keep posting remarks, evidence notes and
 bank digits in `description`. Never put bank or account details in
 `printed_note` unless the person explicitly asks for them on that document.
 `:replace` keeps the note when `printed_note` is absent; `""` or `null` clears
-it. A recurring invoice template's `printed_note` prints on every invoice it
+it. It keeps the stored `description` when that field is absent or blank. A
+recurring invoice template's `printed_note` prints on every invoice it
 creates; bills, purchase receipts, expenses, vendor refunds and vendor credits
 have no printed note.
 
@@ -376,9 +516,12 @@ For every invoice proposal, review at least:
 - intended company, book, and customer
 - credit-sale status rather than immediate payment
 - `issue_date`, `posting_date` when different, required explicit ISO
-  `due_date`, currency, and exchange rate when required. Payment terms may
-  explain or support the proposed due date, but they are not a substitute API
-  field; show the derivation and stop when the actual date is unresolved
+  `due_date`, currency, and exchange rate when required. `due_date` may be
+  omitted only when the customer's (a bill's vendor's) `payment_terms` give a
+  number of days (Net 30, 2/10 Net 30, Due on receipt): the Core then sets it
+  to the issue date plus those days. Other terms (End of month) are refused
+  with `VALIDATION_FAILED` on `due_date`; show the derivation and send the
+  date, and stop when the actual date is unresolved
 - each line's Item decision, description, quantity, unit price or amount,
   sales account or supported default, statutory tax code, tax-rounding
   evidence, and dimensions
@@ -467,6 +610,8 @@ correction.
 - on a Strict book, a recurring journal template set to post creates a draft
   marked `approval_required`; request an `entry.post` approval for that draft
   from another person, then post it with `entries/{id}:post` and `approval_id`
+- post the purchase before you record the fixed asset it buys. If several entries
+  make up the cost, leave out `acquisition_entry_id`
 - before disposing of a fixed asset (`fixed-assets/{asset_id}:dispose`),
   depreciate it with `:depreciate` through the month before the disposal date;
   depreciating the disposal's own month is optional. A disposal is refused
@@ -524,7 +669,13 @@ correction.
   due: edit the template, then run due templates again. A template whose
   customer or vendor is inactive or archived is skipped the same way (code
   `CUSTOMER_INACTIVE` / `VENDOR_INACTIVE`, reason `party_inactive`); tell the
-  user, then reactivate the party or pause or end the template as they decide
+  user, then reactivate the party or pause or end the template as they decide.
+  Any other refusal of a template's occurrence (App 1.6.9) also skips only that
+  template, with `reason: occurrence_refused`, the refusal's own `code` and
+  `message`, and `field` as `template.<path>`; the others still run. Always
+  read `skipped` after a run: tell the user which template was not posted and
+  why, correct what the message names or pause the template as they decide,
+  then run due templates again
 - pause a recurring template when the business event has stopped temporarily;
   patch the schedule when the cadence changed; resume only after the next
   remaining occurrence is correct
@@ -630,9 +781,11 @@ genuinely different.
 
 Common patterns:
 
-- bank account, checking account, debit card account, petty cash: `asset`,
-  `debit`, `cash` or `bank`; when tied to statements, use statement role
-  `bank_asset`
+- bank account, checking account, debit card account: `asset`, `debit`, `cash`
+  or `bank`; when tied to statements, use statement role `bank_asset`
+- petty cash and other cash without a statement: `asset`, `debit`, `cash`, and
+  **always** `statement_account_kind: "none"`; it cannot be changed after the
+  first entry
 - accounts receivable: `asset`, `debit`, `current_asset`
 - inventory: `asset`, `debit`, `inventory`
 - prepaid expense: `asset`, `debit`, `prepaid`
@@ -646,7 +799,12 @@ Common patterns:
 - operating revenue: `revenue`, `credit`, `revenue`
 - other income: `revenue`, `credit`, `other_income`
 - cost of goods sold: `expense`, `debit`, `cost_of_sales`
-- normal operating expenses: `expense`, `debit`, `expense`
+- normal operating expenses: `expense`, `debit`, `operating_expenses`; this
+  category keeps the account under operating expenses on the Profit and Loss
+  whatever its name says (a "Payroll Tax Expense" or "Direct Cost Labor"
+  account); with a general category such as `expense` the report places the
+  account by words in its code and name ("tax expense", "interest expense",
+  "direct cost" move it to other expenses or cost of sales)
 - bank fees, interest expense, and FX loss: `expense`, `debit`,
   `other_expense`
 
@@ -726,7 +884,9 @@ Use:
 - `sales-receipt` for customer sales paid immediately
 - `customer-refund` for customer returns, cash refunds, and customer-balance
   refunds
-- `receipt` then `receipt:apply` for customer cash collection
+- `receipt` with `applications` (from `workspaces/receive-payment`) for
+  customer cash collection; `payment` with `applications` (from
+  `workspaces/pay-bills`) for paying bills
 - `bill` for vendor purchases on credit
 - `vendor-credit` for supplier credits, rebates kept on account, overbilled
   purchase corrections, and mixed bill-plus-over-credit situations that should
@@ -770,8 +930,10 @@ Use:
   any license with payroll; `payroll-runs` for payroll calculated in Vibooks
   (Canadian Payroll)
 - `opening-balances` for cutover balances
-- `bank-lines` plus `reconciliations` for bank, debit, and credit-card
-  statement accounts
+- `bank-lines:batchCreate` for the lines of a statement file, checked first
+  with `check_only: true`, then `reconciliations`, for bank, debit, and
+  credit-card statement accounts (Statement Lines in
+  `references/workflows/verification.md`)
 - `bank-lines/{lineId}:create-processor-settlement` only as a statement-line
   shortcut when the evidence is a payout that should still become a canonical
   `settlement`
@@ -914,7 +1076,9 @@ Subledger integrity rules:
 - a settlement matched to a bank statement line keeps that line's amount as its
   net payout when replaced (`SETTLEMENT_BANK_MATCH_NOT_KEPT`); to record a
   different payout, unmatch the line first (`bank-lines/{id}:unmatch`), then
-  replace the settlement and match again
+  replace the settlement and match again. When the line was reviewed as an
+  exception, the refusal names `:unreview` instead (App 1.6.9); ask the person
+  before undoing a review
 - a statement line in the book's currency matches an entry by its
   book-currency amount whatever the document's currency (a USD receipt
   deposited to a CAD bank matches the CAD the bank credited); a line in another
@@ -1010,6 +1174,14 @@ Subledger integrity rules:
 - if a document or settlement uses a non-default control account, pass the
   explicit `ar_account_id` or `ap_account_id` at creation time and keep later
   apply, credit-note, and correction workflows on that same control account
+- `ap_account_id` and a vendor's `default_ap_account_id` never name an account
+  of another control role, nor `ar_account_id` and `default_ar_account_id`:
+  customer deposits, supplier advances or the other side's control account is
+  refused with `CONTROL_ACCOUNT_ROLE_MISMATCH` naming the field. Use the
+  payables (receivables) account, or a custom payable of no control role such
+  as `Reimbursement Payable`. A document, receipt or payment already recorded
+  on such an account keeps it: replacing it, or applying a receipt or payment
+  to it on that same account, is still accepted
 - if a posted supplier credit needs structural or tax correction, use the
   first-class `vendor-credit` workflow: `:unapply` it first when any bill
   allocations exist, then `:replace` the vendor credit itself; do not reverse
@@ -1150,20 +1322,26 @@ Subledger integrity rules:
   amount (and any other) with an expense to the payroll liability accounts.
   Preparation resumes with the first period holding only pay calculated in
   Vibooks, or attested provider pay not remitted outside Vibooks
+- compare the amounts of a preview's `calculation` and `calculation_snapshot` as
+  numbers: the snapshot keeps the texts its fingerprint covers
 - for supported Canadian payroll, configure the employee's effective-dated
   payroll profile, schedule, statutory payroll items, jurisdiction, and verified
   YTD history before calculation; use the employee payroll-calculation preview
   instead of entering tax deductions as operator-calculated amounts
 - Vibooks never estimates payroll rules it does not have. A preview, batch
-  or post for a pay date the installed rules do not cover returns
-  `VALIDATION_FAILED` on `pay_date`; `error.details[0]` keeps `field_path` and
-  adds `reason` (`payroll_rules_not_installed` on or after the earliest
+  or post for a pay date the installed rules do not cover returns 400
+  `PAYROLL_RULE_NOT_PUBLISHED` (`VALIDATION_FAILED` before App 1.6.9). Read
+  `next_action_details.covered_pay_dates` and `steps`; correct a mistyped pay
+  date. `error.details[0]` keeps `field_path` and adds `reason` (`payroll_rules_not_installed` on or after the earliest
   supported date, which a Vibooks update can add; `payroll_date_not_supported`
   before it), `jurisdiction`, `pay_date` and
   `alternative_operation: "payroll-runs:recordExternal"`. Have the payroll
   provider or accountant calculate that run and record its results with
   `POST /v1/books/{book_id}/payroll-runs:recordExternal`; never retry with
-  another date or province. Payroll readiness lists `rule_coverage_notices`
+  another date or province. `vacation-pay/earnings:preview` uses the same code
+  with the dates of the vacation rules: follow its own `steps`. Other vacation
+  operations answer `VACATION_RULE_RELEASE_MISSING`. Payroll readiness lists
+  `rule_coverage_notices`
   (`jurisdiction`, `coverage_ends_on` or `null`, `alternative_operation`) for
   each province or territory the book pays in whose rules end within 21 days
   or do not cover today: tell the operator that later pay dates need a
@@ -1311,6 +1489,11 @@ Subledger integrity rules:
   Do not treat a checkpoint as a refund, employee balance, authority credit,
   remittance, amended slip or filing authorization. An unavailable installed
   rule package cannot be replaced with a prior or caller-selected rule.
+  After Canadian Payroll has ended, a correction can still be finished under the
+  licence that calculated the payroll. On `NATIVE_PAYROLL_SOURCE_PROOF_REQUIRED`,
+  read `next_action_details.reason`: for `calculated_under_another_licence`, the
+  person turns on Canadian Payroll again or activates the licence that calculated
+  the payroll. Ask which; do not switch licences yourself.
 - retain later claims, agreements, directions, refunds, offsets, credits,
   recoveries, payment conflicts or uncertain evidence through the matter's
   development action. Preserve unknown dates or money with a reason; never
@@ -1384,6 +1567,8 @@ Subledger integrity rules:
   - `template_amount_invalid`: edit the recurring template
   - never send a stored fraction finer than the posting scale as an apply
     amount; clear it from this review first
+- from App 1.6.9 a task target that names an `endpoint` also names its
+  `method`: use both, and fill in an id that stands in braces
 - task `priority` `Critical` and `High` need attention before routine posting
   or close work, `Due Soon` is the next follow-up and `Housekeeping` is
   routine; read the detail of any other value before ranking it. `High`
@@ -1467,7 +1652,13 @@ Subledger integrity rules:
   would retag a correct posted line); null fix codes mean void the document
   and enter a corrected one (unapply its applications first; if its period
   is closed or its tax return filed, issue a credit note or vendor credit and
-  a corrected document in an open period instead). Explain each finding and
+  a corrected document in an open period instead). From App 1.6.9 also
+  `DOCUMENT_TAX_NOT_IN_ITS_CURRENCY`: reverse the document's credit notes, send
+  it again with `:replace` and the right tax code, then enter the credit notes
+  again; and `CREDIT_NOTES_TOOK_OTHER_TAX`: reverse the credit note in
+  `credit_note_entry_id` and enter it again. If the next tax return shows a
+  correction for a period filed by an earlier version, tell the person to
+  correct that filed return with the tax authority. Explain each finding and
   correct it only with the user's approval; the task disappears when nothing
   is left
 - never post a manual journal to fix these findings; the tasks state the
@@ -1667,6 +1858,11 @@ Subledger integrity rules:
   fresh preview fingerprint; the new preparation continues the cancelled
   record's lineage as its next revision. A current prepared record still
   refuses a second preparation with `PAYROLL_REMITTANCE_PERIOD_EXISTS`.
+  From App 1.6.9 a run sent with `:replace` keeps the dimensions of the run it
+  replaces for every component when the request sends none, and in a Canadian
+  book also its accounts; to move it, send them in the request, and send an
+  empty `dimensions` list to remove them. Outside Canada name every account
+  again, or the request is refused.
   Posting, batch posting or replacing a run whose pay date falls in the period
   of a prepared or paid remittance (CRA, or Revenu Québec for a Quebec
   employee) is refused with `PAYROLL_REMITTANCE_PERIOD_ALREADY_PREPARED` or
@@ -2003,6 +2199,17 @@ Subledger integrity rules:
   `effective_date`, in the same tax year;
   a restore needs the person's go-ahead and the preview's phrase (see Backup,
   Restore And Deletion in `references/install-access.md`)
+- a document line without `tax_code_id` takes its item's default tax code;
+  to post an untaxed line for an item that has one (an exempt sale, a
+  supplier who charged no tax), send `"tax_code_id": null` (or `""`). In a
+  book whose `tax_mode` is `none` no item default applies, and a line that
+  names a code is refused with `TAX_MODE_DISABLED`. Since App 1.6.9 `null`
+  means no tax and leaving the field out means the item's default; recurring
+  invoice and bill templates saved before 1.6.9 (and in books imported from
+  bundles an older app wrote) had their explicit `null` lines turned into
+  "field left out" on the upgrade, so they keep charging the item's default.
+  To make such a template line untaxed now, PATCH the template with
+  `"tax_code_id": null` on that line
 - when purchase-side tax is only partly claimable, keep the statutory
   `tax_code_id` on the purchase line and set `tax_claimable_ratio` between `0`
   and `1`; Vibooks will keep the non-claimable portion inside the business
@@ -2016,6 +2223,27 @@ Subledger integrity rules:
   claimable ITC, so never post the self-assessment by hand. In Canada, an
   imported service acquired for use exclusively in commercial activities needs
   no self-assessment, so do not give it a reverse-charge tax code
+- self-assessed purchase tax that is not recovered (US use tax, a
+  self-assessed provincial tax) is a `purchase_rule` with one component,
+  `settlement_effect: none` on the tax payable (liability) account (App 1.6.9):
+  a 1,000.00 bill at 5% posts 1,050.00 of cost, 1,000.00 to the supplier and
+  50.00 to the authority, and the return reports the 50.00 once. Never add the
+  tax to the bill's amount or post it by hand
+- tax withheld from a payment is a component with `settlement_effect: deduct`
+  (App 1.6.9: on an asset or a liability account): in a `sales_rule` it is what
+  the customer kept back, in a `purchase_rule` what you withhold from the
+  supplier and owe. In a tax-exclusive book the line's amount stays the full
+  price, and the document's gross, and what is received or paid, is net of it;
+  in a tax-inclusive book send the amount after withholding, which is what is
+  received or paid (1,000.00 with 5% withheld is a price of 1,052.63). It is
+  never tax collected
+  or an input tax credit, and the sales tax return does not settle the
+  withholding account
+- `TAX_SELF_ASSESSED_PAYABLE_MISSING`, `TAX_SALES_SELF_ASSESSED_UNSUPPORTED`
+  and `TAX_COMPONENT_ACCOUNT_SIDE_INVALID` on a line's `tax_code_id` mean the
+  code's rule cannot be right for that document. Fix the rule or choose the
+  right code as the message says; do not post the document without its tax or
+  as a manual entry instead
 - if a transaction is partially settled, keep the remaining open amount in the
   subledger instead of forcing full settlement
 - use inventory adjustments only for stock counts, shrinkage, spoilage,
@@ -2236,6 +2464,48 @@ activity or a later run covers it.
 
 ## Common Posting Patterns
 
+- purchase without a receipt: record it only from other evidence that shows
+  the date, the amount and the payee (a card or bank statement line, an order
+  confirmation), attach that evidence, say in the description that the receipt
+  is missing, and claim no recoverable tax without the document the tax
+  authority requires. Ask the person what was bought; never guess the account
+- purchase that may be an asset: ask whether it will be used for more than a
+  year and whether it reaches the amount from which the business (or its tax
+  preparer) records an asset. If so, record it on a fixed-asset account and
+  create the fixed asset; otherwise it is an expense. Do not decide a
+  tax election, such as a de minimis threshold, for the person. Record each
+  month's depreciation with `fixed-assets/{asset_id}:depreciate`
+- wrong expense: `expenses/{expense_id}:replace` corrects it and
+  `expenses/{expense_id}:cancel` takes it back; both reverse the old entry and
+  keep the history. `:replace` reverses on the original date; with `:cancel`
+  always send `action_date`, the expense's own date while its period is open
+  (without it the reversal is dated today and the old month stays wrong). In a
+  closed period, ask the person as for `PERIOD_CLOSED`. Do not reverse the
+  entry by hand and do not post an opposite expense
+- purchase to prepare without posting it: an expense or bill posts at once and
+  has no draft. Show the person the proposal in words and create it after they
+  agree. When they want something saved in the book, create a draft journal
+  entry; once they agree, delete the draft (`resources:batchDelete`, resource
+  `journal_entries`) and record the expense or bill, so that it reaches the
+  vendor and its reports. A draft keeps its own month and every later one from
+  closing until it is posted or deleted
+- goods returned while the refund is still to come: record the credit now,
+  dated the day of the return: a credit note for a customer (`:credit-note`
+  with `posting_date`) or a vendor credit for a supplier (`credit_date`).
+  Record the money when it moves as a balance refund, never with `lines`: that
+  would take the return out of sales or costs twice, and for a supplier
+  Vibooks does not warn. For a supplier send `vendor-refunds` with
+  `refund_amount` and `credit_allocations` (`[{vendor_credit_id, amount}]`);
+  for a customer who had paid, `customer-refunds` with `refund_amount` and
+  `refund_account_id` the Customer Deposits account. A customer who had not
+  paid simply owes less and gets no refund. See Credit Notes, Returned Credit
+  And Supplier Credit Refunds
+- account of a purchase line: name the account on every line. From App 1.6.9
+  a line without one is refused when the book's default is of another kind;
+  an older Core may post it to that default
+- credit for a bill: send the bill's own `ap_account_id` with the vendor
+  credit. Without it the credit goes to the vendor's or the book's default
+  payables account and cannot be applied to a bill on another one
 - direct cash sale: prefer `sales-receipt`; economically it debits bank or
   cash and credits revenue
 - processor-funded customer sale: prefer `sales-receipt` with
@@ -2277,15 +2547,17 @@ activity or a later run covers it.
 - loan proceeds: debit bank, credit loan payable
 - loan repayment: prefer `expense`; debit loan principal, debit interest
   expense if any, and credit bank for the full payment
-- tax remittance: prefer `expense`; debit the tax settlement account or other
-  tax liability being settled and credit bank or cash. For a refund from the
-  authority, prefer `bank-deposits` with the settlement account as the source
-  line
+- tax remittance of a filed sales tax return: prefer
+  `tax-returns/{id}:recordPayment` (kind `payment` or `refund`). Other tax
+  remittances: prefer `expense`; debit the tax liability being settled and
+  credit bank or cash; for a refund from the authority, prefer
+  `bank-deposits` with the liability as the source line
 - tax return preparation: prefer `tax-returns`; filing moves the reported tax
   out of the tax accounts into the settlement liability (the `recommended`
   row of `tax-returns:settlementAccounts`, never a bank, card or
-  customer/vendor account); record the payment separately on its own date
-  (see Tax Returns in `references/workflows/verification.md`)
+  customer/vendor account); record the payment or refund afterwards with
+  `tax-returns/{id}:recordPayment`, or link one already recorded with
+  `:linkPayment` (see Tax Returns in `references/workflows/verification.md`)
 - debit-card purchase: prefer `expense`; economically it debits expense,
   prepaid, inventory, fixed asset, liability settlement, or equity draw lines
   and credits bank
@@ -2296,8 +2568,9 @@ activity or a later run covers it.
   receiving bank/card account or another real refund destination such as vendor
   advances, and credits expense, inventory/asset, tax, or a vendor-balance
   account
-- credit-card payment: debit the specific card liability; credit the paying
-  bank account
+- credit-card payment: a `transfer` from the paying bank account to the card
+  account; it debits the specific card liability and credits the bank. Never a
+  vendor `payment` to the card issuer
 - payroll run: use the payroll workflow so wages, employee withholdings,
   employer tax, payroll liabilities, and cash settlement stay grouped as one
   payroll posting

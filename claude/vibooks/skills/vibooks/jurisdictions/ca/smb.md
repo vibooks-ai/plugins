@@ -151,6 +151,16 @@ is taxed in the owner's personal return at graduated rates, so one flat rate
 is only a rough planning figure. Ask for the rate the person's accountant
 uses; never pick a provincial rate for them.
 
+Collections and bill payments: record a customer's cheque, EFT or Interac
+e-Transfer as a `receipt` with `applications` naming the invoices it pays
+(read `workspaces/receive-payment` first) and the cheque number, EFT trace or
+Interac reference in `reference`; pay bills the same way with
+`workspaces/pay-bills` and a `payment`, each bill's own invoice number in
+`vendor_invoice_number`. Open amounts include GST/HST (and QST or PST); apply
+them as they stand, never net of tax. Paying a credit card is a `transfer`
+from the chequing account to the card account, never a vendor payment to the
+card issuer.
+
 ## Canadian Payroll And Vacation-Pay Bookkeeping
 
 Native Payroll requires the exact Canadian native module, an unused purchased
@@ -996,8 +1006,36 @@ Follow the generic tax-return workflow in
   form
 - a Québec book's GST and QST: see Provincial Sales Tax (QST, PST, RST)
   below
+- after filing, record the remittance to the CRA (or Revenu Québec for a
+  Québec book's GST/QST return) with `tax-returns/{id}:recordPayment`
+  (`kind: payment`), and a refund the CRA pays with `kind: refund`; link a
+  payment already entered as an expense with `:linkPayment`. Tax agencies are
+  for US books only; a Canadian book keeps one return
 - whether a filed return was prepared from a tax-account balance that held
   supplier advances or customer deposits is a question for the accountant
+- after the 1.6.9 upgrade, the import of a book written before 1.6.9, or
+  after a classification of a used code, a hand-made combined code used
+  earlier may show `filed_separately_since`, and
+  the task item `filed_returns_included_provincial_tax` (task family
+  `regional_sales_tax_setup_review`) lists the filed GST/HST returns that
+  included its PST or RST, each return carrying `provincial_tax_included`.
+  Tell the person:
+  - the province is owed the PST/RST for those periods, and the CRA received
+    it instead;
+  - correct those GST/HST returns with the CRA;
+  - check that the provincial return and remittance for those periods were
+    made to the province's ministry (BC, SK) or Manitoba Finance (MB).
+
+  Vibooks does not prepare the amendment. Never post a correcting entry on
+  your own. When the person and their accountant correct the return, the
+  usual entry moves the amount back from the GST/HST owing account to the
+  PST/RST payable account; any provincial payment is then recorded as in
+  Recording the provincial return payment below. Only after the person says
+  what they did, send
+  `POST /v1/books/{book_id}/tax-returns/{tax_return_id}:acknowledgeProvincialTax`
+  with the person's own words as `reason` (read the approval policy first: it
+  is `needs_confirmation`). Never acknowledge on the person's behalf without
+  that statement.
 
 ## Provincial Sales Tax (QST, PST, RST)
 
@@ -1029,7 +1067,7 @@ How Vibooks treats each tax:
   7% PST the book cannot recover has a register cost of 1,070.00), so the
   register and its depreciation agree with the ledger
 - in a Canadian book every component reads `resolved_tax_identity`
-  (`gst_hst`, `qst`, `pst`, `rst` or `unclassified`); a return lists any
+  (`gst_hst`, `qst`, `pst`, `rst`, `other_tax_own_return` or `unclassified`); a return lists any
   `unclassified` figures as such and never splits them
 
 Return reads to act on (Canadian books only):
@@ -1077,6 +1115,22 @@ current rate for that tax is refused with `rate_inconsistent`. Set the book's
 province first: `tax_identity` is refused with `region_required` while it is
 unknown.
 
+In a BC, SK or MB book Vibooks refuses a code that may hold PST or RST without
+saying so. On `identity_required`, read `next_action`; it names every component
+to settle:
+
+- PST or RST on sales: `tax_identity`, `filed_separately: true` and its own tax
+  payable account. On purchases: `tax_identity`, `recoverable: false`, no
+  `account_id`. The official special rates (for example BC 10% on liquor and 8%
+  on accommodation) are accepted
+- a tax that is neither GST/HST nor PST, RST or QST and has a return of its own
+  (BC's MRDT, Saskatchewan's liquor consumption tax, a levy):
+  `tax_identity: "other_tax_own_return"`, otherwise like PST, at any rate
+- 8%, 9% or 10% beside the 5% GST can be PST or the provincial part of an HST.
+  Ask what the business sells or where it ships; do not guess
+
+Other cases:
+
 - a Québec GST registrant that is not registered for QST: a purchase code
   with GST recoverable on the GST/HST recoverable account and QST as
   `tax_identity: "qst"`, `recoverable: false`, no account
@@ -1090,20 +1144,30 @@ unknown.
 A provincial component filed separately never shares an account with a tax
 reported on the GST/HST return.
 
+In a BC, SK or MB book, a code made of the 5% GST and the province's own
+PST/RST rate (BC 7%, SK 6%, MB 7%) on separate tax-payable accounts, sent
+without `tax_identity`, comes back with the provincial component identified:
+`tax_identity` `pst` or `rst`, `filed_separately: true` on the sales side and
+`identity_source: "derived"`. Read the response; do not resend it with other
+values. Any other shape still needs explicit attributes.
+
 ### Classifying a hand-made code, and correcting documents when it is refused
 
 A code made by hand before 1.6.8 has components without `tax_identity`; in a
 Canadian book they read `resolved_tax_identity: "unclassified"`, and a draft
 return lists their figures as `unclassified`. The task item
 `unclassified_provincial_component` (task family
-`regional_sales_tax_setup_review`) names each such code. Only the person
-knows which tax each component is: ask them, never infer it from an account
-name or a rate.
+`regional_sales_tax_setup_review`) names each such code. Vibooks identifies
+the combined shape above itself; for any other code only the person knows
+which tax each component is, so ask them, and never infer it yourself from an
+account, a name or a rate. When the item carries `suggested_components`, show
+them to the person as Vibooks' suggestion, and send the classification only
+with the person's own reason.
 
 1. Preview with
    `POST /v1/books/{book_id}/tax-codes/{tax_code_id}:classify-components-preview`
-   and `{components: [{side, code, tax_identity}]}` (`gst_hst`, `qst`, `pst`
-   or `rst`) for each component without an identity. It writes nothing and
+   and `{components: [{side, code, tax_identity}]}` (`gst_hst`, `qst`,
+   `pst`, `rst` or `other_tax_own_return`) for each component without an identity. It writes nothing and
    needs the `read` scope. Vibooks sets `filed_separately` itself where it is
    required (a sales PST or RST component, or QST in a book outside Québec).
 2. Show the person `resulting_rules`, `cutoff_return` (the latest filed
@@ -1124,6 +1188,19 @@ name or a rate.
 A classification only adds identities. It never changes an identity already
 set, a rate, an account or `recoverable`; a code set up wrongly is set
 inactive and replaced, not edited.
+
+Before filing, read `unclassified_tax_codes` on the draft. The return waits only
+for a code with `required_before_filing: true`. Follow its `reason`:
+
+- `classify_components`: classify the code as above
+- `correct_documents`: if one of `accepted_classifications` is the true tax,
+  classify with it; that settles every document at once. Otherwise correct each
+  of `open_documents` as its `correction` says (below), on `correction_date`,
+  with a code that names its taxes. Refresh the return, then file
+- `takes_back_filed_tax` and `no_correction_left` need nothing. For the second,
+  tell the person that provincial tax may be in the figures. Provincial tax in a
+  return already filed is corrected with the CRA for that period, not on the
+  next return
 
 When the preview is refused (`accepted: false`), read `blocked`:
 
@@ -1167,6 +1244,14 @@ dialog show the same path):
   entry): `POST …/entries/{entry_id}:reverse` with `reversal_date` equal to
   the original's posting date and the person's reason, then enter it again on
   the same date with the replacement code.
+- `correction: "take_back_reenter"` (the stock has moved since, so `:replace` is
+  refused): send `correction_steps` in order, each to its `endpoint` with `date`
+  in its `date_fields`. Use an income or expense account instead of `item_id`,
+  the same one in both documents, and the document's own amounts, currency,
+  customer or vendor. `tax_code` says `same` (the old code) or `replacement`.
+  Stock and cost stay as they are.
+- `correction: "own_workflow"`: only the workflow that wrote the entry corrects
+  it. `none`: nothing takes its tax back any more. A return waits for neither.
 - Only when `period_closed` is true, send the preview's
   `proposed_posting_date` (or use it as the `reversal_date`); the correction
   then lands in that open period, and the old and new amounts may fall on
@@ -1178,7 +1263,9 @@ dialog show the same path):
   corrected and are not listed.
 - Then set the old code inactive
   (`PATCH …/tax-codes/{tax_code_id} {status: "inactive"}`) and use the
-  replacement for new documents.
+  replacement for new documents, or supersede it in one step
+  (`POST …/tax-codes/{tax_code_id}:supersede {replacement_tax_code_id}`),
+  which also moves item defaults to the replacement.
 
 The task item `tax_identity_province_mismatch` (a code that files a tax as
 another province would) follows the same correction path with its own
@@ -1226,7 +1313,8 @@ Use `post-api-admin-export-accountant-package` when the accountant needs files:
   independent report files, and JSON payload include only those reports
 - leave `basis` unset for the normal accrual-basis package; pass `basis = cash`
   or `basis = tax` only when the accountant explicitly requests that basis for
-  the Profit and Loss and Balance Sheet sections
+  the Trial Balance, Profit and Loss and Balance Sheet sections; the general
+  ledger and journal entries stay the source entries (accrual)
 - in the desktop app, use `Reports > Accountant Package`; choose `Full fiscal
   year` for year-end handoff or `Fiscal year to date` for interim review, then
   leave all workpapers selected or clear reports the accountant did not request

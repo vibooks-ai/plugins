@@ -854,6 +854,13 @@ Approvals above):
 - permanently deleting a Book or Company: `/v1/books:batchDeletePreview` and
   `/v1/companies:batchDeletePreview`
 
+Send folders as absolute paths, or as paths that start with `~/`. On
+`FOLDER_NOT_WRITABLE`, tell the person what is wrong with the folder and ask for
+another. On `LOCAL_DISK_NOT_WRITABLE`, another folder does not help: tell the
+person which disk is full or cannot be written and how much space the copy
+needs, and try again once it is free. When `manual_backup_directory_problem` is
+set, suggest a folder elsewhere, best on another disk.
+
 Run the preview, show the person the result and ask; then apply with their
 words as `reason` and the preview's `confirmation_phrase` only if their reply
 contains it: preview → phrase → apply. Vibooks always keeps the newest backup.

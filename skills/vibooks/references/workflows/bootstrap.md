@@ -83,12 +83,14 @@ Useful operations include:
 - `post-v1-books-book-id-document-templates-template-id-set-default`
 - `post-v1-books-book-id-document-templates-template-id-reset`
 - `post-v1-books-book-id-documents-document-type-document-id-render`
+- `post-v1-books-book-id-bank-lines-batch-create` (the lines of a statement file)
 - `post-v1-books-book-id-bank-lines`
 - `post-v1-books-book-id-bank-lines-line-id-create-processor-settlement`
 - `post-v1-books-book-id-settlements`
 - `post-v1-books-book-id-settlements-settlement-id-reverse`
 - `post-v1-books-book-id-settlements-settlement-id-replace`
 - `post-v1-books-book-id-reconciliations`
+- `get-v1-books-book-id-reconciliations-coverage` (before closing a period)
 - report operations under `get-v1-books-book-id-reports-*`
 - `post-api-admin-export-accountant-package`
 
@@ -173,6 +175,23 @@ Run setup in this order:
     with `items/{item_id}:record-opening-stock`
 15. start routine posting only after the opening balances tie out
 
+Through the API, steps 5 to 12 are these requests, in this order. Read each
+one with `vibooks-cli describe` (or
+`GET /v1/describe?route=<path>&method=<METHOD>`) before the first use:
+
+1. `POST /v1/companies` (or `PATCH` an existing one) with its country and region
+2. `POST /v1/books` with the `company_id`, a `name`, and the confirmed
+   `time_zone` and `approval_level` (without it the book is `light`); for a US
+   book also set `tax_entity_type` once the person has
+   named the federal return
+3. the jurisdiction profile's apply operation, when the profile has one
+4. `POST /v1/books/{book_id}/policies`, unless the book already has the
+   effective policy the person wants
+5. `POST /v1/books/{book_id}/fiscal-years`, then `GET /v1/books/{book_id}/periods` to confirm
+   that the month to post in has `posting_status: open`
+6. `GET /v1/book-presets`, then the book's presets apply operation; for a US
+   book also the chart template preview and apply of the US profile
+
 ### The Next Fiscal Year
 
 Posting needs a fiscal year whose periods contain the date; Vibooks does not
@@ -216,6 +235,11 @@ Bootstrap defaults:
 - `post-v1-books` stores jurisdiction metadata but does not itself apply the
   country profile; use `post-v1-books-book-id-jurisdiction-profile-apply`
   when the user explicitly wants the defaults created or refreshed
+- when a company's country review says `operator_repairable`, no record names a
+  country. Ask the person for the legal country, never guess it, and send it with
+  their reason to `country-alignment:repair`. If it was wrong, send the right one
+  the same way; the latest counts. After `COUNTRY_ALIGNMENT_REPAIR_REQUIRED`, use
+  `:repair`; do not create another company
 - when the country, province or state, or registration posture must be
   confirmed or changed after book creation, use
   `post-v1-books-book-id-jurisdiction-profile-apply` before applying an
