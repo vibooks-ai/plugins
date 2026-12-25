@@ -276,6 +276,28 @@ export function operationAlias(method, path) {
   return output.replace(/^-+|-+$/g, "");
 }
 
+// Vibooks names a path parameter book_id in discovery and bookId in the OpenAPI document that
+// vibooks-cli reads. The plugin takes either spelling on both ways.
+const snakeCase = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+const camelCase = (name) => name.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+const snakeCaseParameters = (path) => path.replace(/\{(\w+)\}/g, (_, name) => `{${snakeCase(name)}}`);
+
+/** A route or selector with its path parameters spelled as vibooks-cli knows them. */
+export function camelCaseParameters(route) {
+  return route.replace(/\{(\w+)\}/g, (_, name) => `{${camelCase(name)}}`);
+}
+
+/** The values under the names that the template uses; every other name stays, to be refused. */
+export function matchPathNames(template, values) {
+  const names = [...String(template ?? "").matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+  return Object.fromEntries(
+    Object.entries(values ?? {}).map(([key, value]) => {
+      const name = names.find((candidate) => snakeCase(candidate) === snakeCase(key));
+      return [name !== undefined && !Object.hasOwn(values, name) ? name : key, value];
+    }),
+  );
+}
+
 export function resolveOperation(operations, { selector, method, route } = {}) {
   const selectorText = nonEmpty(selector) ? selector.trim() : null;
   if (selectorText) {
@@ -297,7 +319,8 @@ export function resolveOperation(operations, { selector, method, route } = {}) {
 
 function findByMethodPath(operations, method, path) {
   const upper = method.toUpperCase();
-  return operations.find((operation) => operation.method === upper && operation.path === path);
+  const wanted = snakeCaseParameters(path);
+  return operations.find((operation) => operation.method === upper && snakeCaseParameters(operation.path) === wanted);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -421,7 +444,7 @@ export const apiTools = {
 };
 
 function fillPath(template, values) {
-  const pairs = stringPairs(values, "path");
+  const pairs = matchPathNames(template, stringPairs(values, "path"));
   const used = new Set();
   const filled = template.replace(PATH_PARAMETER_PATTERN, (_, name) => {
     if (pairs[name] === undefined || pairs[name] === "") {

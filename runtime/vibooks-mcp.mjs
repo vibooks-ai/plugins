@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { apiTools, loadConnection, LocalApiError, redact, TRANSPORT_NAME } from "./vibooks-local-api.mjs";
+import { apiTools, camelCaseParameters, loadConnection, LocalApiError, matchPathNames, redact, TRANSPORT_NAME } from "./vibooks-local-api.mjs";
 
 const SERVER_NAME = "vibooks";
 const DEFAULT_PROTOCOL_VERSION = "2025-11-25";
@@ -304,8 +304,8 @@ const toolHandlers = {
   vibooks_invoke: async (args) => {
     // Check every input before vibooks-cli runs at all.
     const selector = buildSelectorArgs(args);
-    const cliArgs = ["invoke"];
-    appendPairs(cliArgs, "--path", args.path);
+    appendPairs([], "--path", args.path);
+    const cliArgs = [];
     appendPairs(cliArgs, "--query", args.query);
     appendHeaders(cliArgs, args.headers);
     if (Object.prototype.hasOwnProperty.call(args, "body")) {
@@ -324,7 +324,9 @@ const toolHandlers = {
           "Set confirmMutation=true only after the user authorizes the intended Vibooks write and the payload has been reviewed.",
       );
     }
-    return runCliTool(buildCliArgs(cliArgs, selector), { parseJson: false });
+    const base = ["invoke"];
+    appendPairs(base, "--path", matchPathNames(operation.path, args.path));
+    return runCliTool(buildCliArgs([...base, ...cliArgs], selector), { parseJson: false });
   },
 };
 
@@ -443,7 +445,7 @@ async function runApiTool(name, args, cliOutdated = null) {
     );
   } catch (error) {
     if (error instanceof LocalApiError) {
-      throw new UserInputError(redact([error.message, cliOutdated].filter(Boolean).join(" "), connection?.token));
+      throw new UserInputError(redact(cliOutdated ? `${error.message.replace(/[.\s]+$/, "")}. ${cliOutdated}` : error.message, connection?.token));
     }
     throw error;
   }
@@ -1173,7 +1175,7 @@ function buildSelectorArgs(args) {
   const selector = { flags: [], positional: [] };
   if (args.selector !== undefined && args.selector !== null && args.selector !== "") {
     requirePositional(args.selector, "selector");
-    selector.positional.push(args.selector);
+    selector.positional.push(camelCaseParameters(args.selector));
   }
   if (args.method || args.route) {
     requireString(args.method, "method");
@@ -1184,7 +1186,7 @@ function buildSelectorArgs(args) {
     if (!args.route.startsWith("/")) {
       throw new UserInputError("route must be an API route starting with /, such as /v1/books.");
     }
-    selector.flags.push(`--method=${args.method}`, `--route=${args.route}`);
+    selector.flags.push(`--method=${args.method}`, `--route=${camelCaseParameters(args.route)}`);
   }
   if (selector.flags.length === 0 && selector.positional.length === 0) {
     throw new UserInputError("Pass selector, or pass both method and route.");

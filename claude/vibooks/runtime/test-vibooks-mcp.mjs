@@ -166,6 +166,21 @@ test("allows confirmed mutation invoke", async () => {
   }
 });
 
+test("vibooks-cli gets path parameters under the names it knows", async () => {
+  await withFakeCli(async (fakeCli) => {
+    await callTool("vibooks_describe", { method: "GET", route: "/v1/books/{book_id}/tax-codes/{tax_code_id}:restore" });
+    await callTool("vibooks_describe", { selector: "GET /v1/books/{book_id}" });
+    for (const name of ["book_id", "bookId"]) {
+      await callTool("vibooks_invoke", { selector: "post-entry-camel", path: { [name]: "b1" }, confirmMutation: true });
+    }
+    const calls = await readCalls(fakeCli);
+    assert.deepEqual(calls[0], ["describe", "--json", "--method=GET", "--route=/v1/books/{bookId}/tax-codes/{taxCodeId}:restore"]);
+    assert.deepEqual(calls[1], ["describe", "--json", "--", "GET /v1/books/{bookId}"]);
+    const invoked = ["invoke", "--path=bookId=b1", "--include-status", "--", "post-entry-camel"];
+    assert.deepEqual([calls[3], calls[5]], [invoked, invoked]);
+  });
+});
+
 // Tool values that look like vibooks-cli options must stay plain values.
 const OPTION_LOOKALIKES = [
   "--base-url=http://192.0.2.1:9",
@@ -383,6 +398,10 @@ if (args[0] === "doctor") {
 if (args[0] === "describe") {
   const separator = args.indexOf("--");
   const selector = separator >= 0 ? args[separator + 1] : undefined;
+  if (selector === "post-entry-camel") {
+    console.log(JSON.stringify({ alias: selector, method: "POST", path: "/v1/books/{bookId}/entries" }));
+    process.exit(0);
+  }
   const method = selector === "post-entry" ? "POST" : "GET";
   console.log(JSON.stringify({ alias: selector, method, path: method === "POST" ? "/v1/books/{book_id}/entries" : "/v1/books" }));
   process.exit(0);
