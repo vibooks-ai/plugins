@@ -354,7 +354,7 @@ class CliOutdatedError extends UserInputError {
 }
 
 // Earlier versions print the token in their help and errors, and send it to a proxy named in
-// HTTP_PROXY or ALL_PROXY.
+// HTTP_PROXY or ALL_PROXY, in capital or small letters.
 const MINIMUM_CLI_VERSION = "1.5.3";
 const CLI_UPDATE_HINT =
   "Update it the way it was installed: with Homebrew `brew upgrade vibooks-ai/tap/vibooks-cli`, " +
