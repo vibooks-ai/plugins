@@ -529,7 +529,7 @@ test("a vibooks-cli before 1.5.3 is asked only for its version; the local API an
           assert.equal(payload.transport, "local_api", `${version} ${name}`);
           const failed = await callTool("vibooks_describe", { selector: "no-such-operation" });
           assert.match(failed.result.content[0].text, /no-such-operation not found\. (vibooks-cli 1|The version)/);
-          assert.match(payload.vibooks_cli_unavailable, /before 1\.5\.3 .*brew upgrade .*winget upgrade .*downloads\.json/);
+          assert.match(payload.vibooks_cli_unavailable, /before 1\.5\.3 .*brew upgrade .*downloads\.json.*support\/#vibooks-cli-tokens/);
         }
         const status = await toolPayload("vibooks_update_status", { includeNetwork: false });
         assert.equal(status.local.product_service.version, "1.6.8");

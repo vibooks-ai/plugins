@@ -357,8 +357,9 @@ class CliOutdatedError extends UserInputError {
 // HTTP_PROXY or ALL_PROXY.
 const MINIMUM_CLI_VERSION = "1.5.3";
 const CLI_UPDATE_HINT =
-  "Update it the way it was installed: with Homebrew `brew upgrade vibooks-ai/tap/vibooks-cli`, with winget " +
-  "`winget upgrade Vibooks.VibooksCLI`, otherwise with the file for this computer in https://vibooks.ai/downloads.json.";
+  "Update it the way it was installed: with Homebrew `brew upgrade vibooks-ai/tap/vibooks-cli`, " +
+  "otherwise with the file for this computer in https://vibooks.ai/downloads.json. " +
+  "How to replace a token that may have been seen: https://vibooks.ai/support/#vibooks-cli-tokens";
 
 // The command that passed the check. An older vibooks-cli is asked again on every call, so an
 // update counts at once.
