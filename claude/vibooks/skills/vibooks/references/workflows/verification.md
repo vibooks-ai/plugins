@@ -332,6 +332,65 @@ Rules:
   never deleted. While a payment or link stands, a return's settlement
   account cannot change (`TAX_RETURN_HAS_PAYMENTS`): reverse the payment
   entry or remove the link first
+- a deleted tax code (App 1.6.10): versions up to 1.6.9 could delete a tax code
+  that posted entries still used. Tax summaries and returns then leave its tax
+  out, and the next return takes back what earlier returns reported. The task of
+  the family `deleted_tax_code_review` names the code, or only its id. `:file`
+  refuses a return that would take back reported tax
+  (`TAX_CODE_GONE_CORRECTION`), but it files a return that only leaves out tax
+  of its own period: the return and the answer of `:file` then carry the warning
+  `TAX_CODE_GONE_LINES`, and the filed amount is wrong. So restore the code
+  before anything is filed:
+  1. `POST /v1/books/{book_id}/tax-codes/{tax_code_id}:restore` with
+     `{"dry_run": true}`. It writes nothing and shows the code, what the book
+     still holds of it (`evidence`), the open returns before and after, and the
+     returns to file again (`returns_to_refile`)
+  2. ask the person for every field under `needed` and send their answers.
+     Never fill a field in from the evidence yourself. Ask in plain words: the
+     name of the tax code, on sales, purchases or both, each tax in it with its
+     rate, and its tax account. You may show the person the `evidence` and ask
+     whether that is how the code was; their yes is the answer. A side that was
+     not used is `{"treatment": "out_of_scope"}`; `null` counts as not answered.
+     Tell them each entry of `contradictions`. `tax_identity_missing` names a tax
+     whose kind the book does not know. Classify the code with
+     `:classify-components` after step 3 and before you file: Vibooks refuses
+     such a return only in some cases and files it in others. Do not file a
+     return that reads `tax_identity_review_needed: true` before the person has
+     decided
+  3. with the person's go-ahead, send the same body without `dry_run` and with
+     the `plan_fingerprint`, and with an `approval_id` where the book needs one
+     (`approval_request` is the body to request it with). `PLAN_STALE` means
+     something changed: repeat the dry run
+  4. the code comes back inactive and no entry, amount or filed return changes.
+     Reverse the returns in `returns_to_refile`, the latest first, and file them
+     again from the earliest. Until then `:file` answers
+     `TAX_CODE_RESTORED_CORRECTION`. `:refresh` a draft return before you file
+     it. A return that was sent to the tax authority is amended there by the
+     person
+  5. `returns_to_refile` does not list a filed return that only left out tax of
+     its own period. The next return shows that tax as an adjustment
+     (`late_tax_collected`) with the period it belongs to: tell the person to
+     amend that period with the tax authority
+- App 1.6.9 and earlier have neither the task nor `:restore` (it answers
+  `UNKNOWN_OPERATION`), and file such a return without a word. When a tax code
+  that entries name is missing there, file nothing, create no replacement and
+  ask the person to update Vibooks first. To find out: an adjustment of the
+  draft return with an empty `code`, or a `tax_code_id` on invoices, bills or
+  entries that `GET /v1/books/{book_id}/tax-codes` does not list (read every
+  page). After a filing, tax left in the tax account for the filed period is a
+  sign too
+- a restoration that stated the code wrongly is taken back with
+  `tax-codes/{tax_code_id}:undo-restore` (App 1.6.10), then done again. It is
+  refused with `TAX_CODE_RESTORATION_IN_USE` once a return, a tax posting run,
+  a line or a change rests on the code. An approval to undo is for the one
+  restoration it was requested for; after another restoration it is refused
+  with `PLAN_STALE`: request a new one
+- never delete a tax code that is or was in use: App 1.6.10 refuses it with
+  `DELETE_CONFLICT`, earlier versions could delete it. In every version,
+  deactivate it instead
+  (`PATCH /v1/books/{book_id}/tax-codes/{tax_code_id}` with
+  `{"status": "inactive"}`). A new code with the same rate does not replace a
+  deleted one: old entries and returns keep the old id
 - `:refresh` accepts `offset_account_id` to change the settlement account of a
   draft or reversed return
 - `tax_return_cash_settlement_review` (task, `High`: the tax still owed may be

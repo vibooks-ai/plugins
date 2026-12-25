@@ -93,6 +93,15 @@
 - send a list as an array and a flag as `true` or `false`, never as text. App
   1.6.9 refuses another type with `VALIDATION_FAILED` and the field's path;
   earlier versions could ignore the field and post something else
+- never send an empty text as the id of a record. An empty id means that you do
+  not know the record: find it in the evidence or ask the person. Do not simply
+  leave the field out: Vibooks then takes its default without a word (an expense
+  without `funding_account_id` is paid from the operating bank account, a line
+  without an account goes to the general expense or sales account). Leave it out
+  only when that default is what the evidence shows. App 1.6.10 refuses an
+  empty id (`"funding_account_id": ""`) with `VALIDATION_FAILED` and the field's
+  path; earlier versions took the default without a word. If an earlier session
+  sent empty ids, compare those entries with their documents
 - a line that sends `amount_total` with `quantity` and `unit_price` must have
   the total equal quantity × unit price rounded to the currency (net of tax in
   tax-exclusive books, gross in tax-inclusive books; `VALIDATION_FAILED`
@@ -1066,7 +1075,12 @@ Subledger integrity rules:
   reverse the duplicate deposit first. Never work around it with a manual
   journal. Prepaid, inventory or shareholder accounts are not checked
 - `settlements/{id}:replace` with `lines` takes gross, fee and net from the
-  lines; send summary amounts only if they should be checked against them
+  lines; send summary amounts only if they should be checked against them.
+  Amounts sent without `lines` (App 1.6.10) change only their own line and keep
+  the others with their types, texts and dimensions. When the amount is the sum
+  of several lines, the call is refused with `VALIDATION_FAILED` on `lines`:
+  send every line the settlement is to have. An earlier version puts one plain
+  line for each amount in their place, so send `lines` there
 - link a settlement only to posted sales receipts that no other settlement has
   settled (`SALES_RECEIPT_NOT_POSTED`, `SALES_RECEIPT_ALREADY_SETTLED`); to
   move a receipt to another settlement, replace or reverse the settlement that

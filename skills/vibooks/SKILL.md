@@ -16,7 +16,7 @@ description: >
   AI-assisted Vibooks bookkeeping against original source evidence in a clean
   review workspace without reusing prior extraction artifacts.
 metadata:
-  skill_version: 1.6.8
+  skill_version: 1.6.9
   source_repo: vibooks-ai/skills
   update_check: https://vibooks.ai/skills/manifest.json
   install_command: npx skills add vibooks-ai/skills --skill vibooks -g
@@ -382,10 +382,12 @@ direct mutation of Vibooks storage.
 1. Ensure the official Vibooks product is installed or install it from the
    official Vibooks endpoints. On macOS, prefer
    `brew install --cask vibooks-ai/tap/vibooks`.
-2. Install or reuse `vibooks-cli` where it runs (recommended). On macOS,
-   prefer `brew install vibooks-ai/tap/vibooks-cli`. If it is not installed or
-   cannot run, skip it: every step below has a local-API path (install/access,
-   "Without `vibooks-cli`: the local API").
+2. Install or reuse `vibooks-cli` 1.5.3 or later where it runs (recommended).
+   On macOS, prefer `brew install vibooks-ai/tap/vibooks-cli`. Earlier versions
+   can show the token or send it to a proxy: check `vibooks-cli --version` and
+   offer the update. If it is not installed, too old or cannot run, skip it:
+   every step below has a local-API path (install/access, "Without
+   `vibooks-cli`: the local API").
 3. Start or reuse the installed Vibooks app or headless service.
 4. If this is a first-run local desktop install, explicitly confirm local
    desktop startup before waiting for the API.

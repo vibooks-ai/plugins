@@ -274,6 +274,35 @@ Preferred install order:
 
 Do not use `npx` as the primary install path for `vibooks-cli`.
 
+Use vibooks-cli 1.5.3 or later. Earlier versions print the value of
+`VIBOOKS_TOKEN` in their help and errors, and send the token to a proxy set in
+`HTTP_PROXY` or `ALL_PROXY`, in capital or small letters. `vibooks-cli --version`
+is safe to run in every version. If it says less than 1.5.3, tell the person
+that 1.5.3 is a security release and offer the update (Update To The Current
+Official Build). Until it is updated, use the local API below and do not run the
+older version.
+
+If an older version was used where an agent, another person or a proxy could see
+its output or traffic, a token may have been seen. Tell the person to replace it;
+the steps are at https://vibooks.ai/support/#vibooks-cli-tokens in five languages:
+
+- in Vibooks, open API Tokens and choose Revoke for that token. If it was "Local
+  API access", quit Vibooks completely and open it again; Vibooks saves a new
+  one. If the person made the token, they create a new one and use it where the
+  old one was used
+- look at every other active token in that list, also those without a review
+  mark, and revoke the ones the person does not know: whoever had an owner token
+  could make more, and those stay valid ("Local Bootstrap" on a server is the
+  recovery token itself, not a sign of misuse)
+- if an older version ran `auth enroll-agent`, `auth enroll-person`, or
+  `auth create-agent-token` without a saved token while `HTTP_PROXY` or
+  `ALL_PROXY` was set, in capital or small letters, the recovery token went to the
+  proxy too, and revoking API tokens does not replace it. On a Linux server the
+  person first follows the steps for a Linux server at
+  https://vibooks.ai/support/#vibooks-cli-tokens (they run them, not you: they
+  write a secret). The desktop app cannot replace it yet: other computers must not reach
+  that Vibooks through a reverse proxy
+
 ### Without `vibooks-cli`: the local API
 
 This is the second of two equal ways to reach Vibooks. `vibooks-cli` is
@@ -296,17 +325,39 @@ first use, follow the steps below in order; a first run needs nothing else.
    surrounding quotes. Never display the file or the token: do not `type`,
    `cat` or `Get-Content` the file into output, never write the token's value
    into a command, a file or chat, and send it only to that file's
-   `VIBOOKS_BASE_URL`. In Windows PowerShell, for example:
+   `VIBOOKS_BASE_URL`, which must be this computer (`127.0.0.1` or
+   `localhost`).
+
+   Give curl the token through its standard input (`--config -`), never with
+   `-H "Authorization: ..."`: other programs on the computer can read a
+   command's arguments. Always add `--noproxy "*"`: with a proxy set, for
+   example in `http_proxy`, curl would send the token to that proxy. Start with
+   `-q`, so a personal curl settings file changes neither.
+
+   macOS, Linux and Git Bash (in Git Bash the first line is
+   `f="$APPDATA/vibooks/vibooks-agent.env"`):
+
+   ```sh
+   f="${XDG_CONFIG_HOME:-$HOME/.config}/vibooks/vibooks-agent.env"
+   vb() { sed -n "s/^$1=//p" "$f" | tr -d "\"'\r"; }
+   printf 'header = "Authorization: Bearer %s"\n' "$(vb VIBOOKS_TOKEN)" |
+     curl -q -sS --noproxy "*" --config - -w '\n%{http_code}\n' \
+     -H "X-Vibooks-Client-Protocol: 2" -H "X-Agent-Id: <your client name>" \
+     "$(vb VIBOOKS_BASE_URL)/api/settings/tokens/current"
+   ```
+
+   Windows PowerShell:
 
    ```powershell
    $vb = @{}; Get-Content "$env:APPDATA\vibooks\vibooks-agent.env" | ForEach-Object { if ($_ -match '^(VIBOOKS_BASE_URL|VIBOOKS_TOKEN)=(.*)$') { $vb[$Matches[1]] = $Matches[2].Trim().Trim('"', "'") } }
-   curl.exe -sS -w "`n%{http_code}`n" "$($vb.VIBOOKS_BASE_URL)/api/settings/tokens/current" -H "Authorization: Bearer $($vb.VIBOOKS_TOKEN)" -H "X-Vibooks-Client-Protocol: 2" -H "X-Agent-Id: <your client name>"
+   $OutputEncoding = [Text.Encoding]::ASCII
+   'header = "Authorization: Bearer {0}"' -f $vb.VIBOOKS_TOKEN | curl.exe -q -sS --noproxy "*" --config - -w "`n%{http_code}`n" -H "X-Vibooks-Client-Protocol: 2" -H "X-Agent-Id: <your client name>" "$($vb.VIBOOKS_BASE_URL)/api/settings/tokens/current"
    ```
 
-   In Git Bash (or another POSIX shell), load it with
-   `t=$(sed -n 's/^VIBOOKS_TOKEN=//p' "$APPDATA/vibooks/vibooks-agent.env" | tr -d "\"'")`
-   (and `VIBOOKS_BASE_URL` the same way); never `source` the file. Never add
-   `-v`, `--trace` or `--trace-ascii`: they print the `Authorization` header.
+   Never `source` the file, never run these lines under `set -x`, and never add
+   `-v`, `--trace` or `--trace-ascii`, which print the `Authorization` header,
+   or `-L`, which follows a redirect. Another HTTP program follows the same
+   rules: no proxy, and no token in a command's arguments or output.
 
    If the file or its token is missing, or the API answers `UNAUTHORIZED`, ask
    the person to quit and reopen Vibooks (the desktop saves a fresh local
@@ -319,11 +370,12 @@ first use, follow the steps below in order; a first run needs nothing else.
    `$bf = "$env:TEMP\vibooks-body-$([guid]::NewGuid()).json"` and
    `[IO.File]::WriteAllText($bf, $json)` (Windows PowerShell's `>` and
    `Out-File` write UTF-16), send it with `--data-binary "@$bf"`, and delete
-   it afterwards.
+   it afterwards. A body never goes through standard input (`@-`): the token
+   does.
    Build `$json` with `ConvertTo-Json -Depth 20` (the default depth flattens
    document lines) or a single-quoted here-string, and make each new
    `Idempotency-Key` with `[guid]::NewGuid()`.
-4. Send `Authorization: Bearer <token>`, `X-Vibooks-Client-Protocol: 2` and an
+4. Send the token as in step 2, `X-Vibooks-Client-Protocol: 2` and an
    `X-Agent-Id` label with every request (`GET /api/health` and
    `GET /api/discovery` answer without them). Each write also needs
    `Idempotency-Key` (a new value per write; reuse it only to retry that same
@@ -374,7 +426,8 @@ If you call the API yourself in plugin mode, keep the same rule.
 Treat `https://vibooks.ai/downloads.json` as the source of truth for the latest
 official direct-download versions:
 
-- compare `vibooks-cli --version` with `downloads.json` `version.cli`
+- compare `vibooks-cli --version` with `downloads.json` `version.cli`; below
+  1.5.3, update before using it (see Install `vibooks-cli`)
 - compare an installed desktop build with `downloads.json` `version.desktop`
 - compare an installed headless bundle with `downloads.json`
   `version.headless`
@@ -560,10 +613,12 @@ forward-date work: send explicit dates for every action (see Date Rules in
 
 1. use auto-discovery only to bootstrap access to a trusted local install
 2. create and save one API token for routine work
-3. if the current shell will run many `vibooks-cli` commands, export the
-   current session environment once from the saved API token and keep using that
-   shell session
-4. let `vibooks-cli` auto-discover that saved API token in later sessions
+3. let `vibooks-cli` find that saved API token by itself in every command and
+   every later session
+4. never run `vibooks-cli auth export-session` or
+   `vibooks-cli auth create-agent-token`: they print a token, and what a
+   command prints is in your conversation. A person who needs one of them runs
+   it in their own terminal
 5. revoke unused or replaced tokens. A token's secret is shown only once, in
    the response that created it; Vibooks keeps only a fingerprint and cannot
    show it again. A lost secret means creating a new token and revoking the
@@ -744,25 +799,19 @@ Switch to Light only after the person says yes, as a lowering above.
   agent token without showing it (see "Without `vibooks-cli`: the local API"), and
   never open `vibooks-person.env`
 
-For repeated CLI work in the same macOS session:
+Repeated CLI work needs no preparation: `vibooks-cli` reads the saved token in
+every command.
 
-1. run `vibooks-cli auth export-session`
-2. capture that output privately and apply it to the current shell environment
-3. do not print the exported token into chat, tickets, screenshots, or logs
-4. keep using that same shell session for the rest of the work
-
-Only set `VIBOOKS_BASE_URL` or `VIBOOKS_TOKEN` when:
+`VIBOOKS_BASE_URL` or `VIBOOKS_TOKEN` is set only when:
 
 - connecting to a non-default or remote Vibooks API
 - the local install is non-standard and auto-discovery fails
 - the user explicitly wants a different endpoint
 
-If a manual override is necessary, export it through the environment:
-
-```bash
-export VIBOOKS_BASE_URL=LOCAL_API_BASE
-export VIBOOKS_TOKEN=REDACTED
-```
+You may set the address yourself (`export VIBOOKS_BASE_URL=LOCAL_API_BASE`).
+The token is set by the person, in their own terminal and before they start the
+agent there. Never ask them to paste it into chat, and never write its value
+into a command.
 
 Rules:
 
@@ -779,7 +828,8 @@ Rules:
   plain `http://` except to a loopback address
 - do not expose the local API on `0.0.0.0` unless the user explicitly asks for
   a remote-access setup
-- prefer environment variables over CLI flags for secrets
+- never pass a secret in a command's arguments (such as `--token`): other
+  programs on the computer can read them
 - do not use or rely on any legacy fixed bootstrap token
 - prefer a saved API token over a desktop or headless bootstrap token for
   routine work
