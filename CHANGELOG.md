@@ -4,6 +4,8 @@ All notable changes to the Vibooks Agent Plugin are documented here.
 
 ## [Unreleased]
 
+## [0.8.12] - 2026-12-25
+
 - Security: the MCP tools use `vibooks-cli` only from version 1.5.3. Earlier versions can show the Vibooks token or send it to a network proxy. With an earlier version the tools call the local Vibooks API themselves and say how to update; without `vibooks-cli` nothing changes. A Vibooks server on another computer needs `vibooks-cli` 1.5.3.
 - Security: the token never appears in an answer that comes from `vibooks-cli`, whatever the command prints.
 - `vibooks_update_status` names `vibooks-cli` 1.5.3 as the first version to use.
