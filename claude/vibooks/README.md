@@ -48,8 +48,7 @@ run Vibooks workflows with its own tools.
 - Claude starts `node ${CLAUDE_PLUGIN_ROOT}/runtime/vibooks-mcp.mjs`, a readable
   source file in this folder that imports only Node.js built-ins and its
   companion `runtime/vibooks-local-api.mjs`. It talks to Claude over stdio.
-  `runtime/test-vibooks-mcp.mjs` and `runtime/test-vibooks-local-api.mjs` are
-  the maintainers' test suites; Claude never runs them.
+  It leaves the project folder and works from its own plugin folder.
 - Each Vibooks tool runs the user's installed `vibooks-cli` (or the program
   named by the `VIBOOKS_CLI` environment variable) without a shell, with the
   environment of the Claude session. The CLI calls the Vibooks API at the
@@ -99,7 +98,7 @@ run Vibooks workflows with its own tools.
 - **Update check cache.** The skills keep the last update check in
   `${XDG_CONFIG_HOME:-~/.config}/vibooks/update-check.json`
   (`%APPDATA%/vibooks/update-check.json` on Windows).
-- **Network hosts.** The manifest declares `vibooks.ai` and
+- **Network hosts.** The plugin and its skills use `vibooks.ai` and
   `downloads.vibooks.ai` (update checks and official installers) and
   `127.0.0.1` and `localhost` (the Vibooks app's local API). A Vibooks server address the user
   configures, and the package managers the user already runs, are outside this

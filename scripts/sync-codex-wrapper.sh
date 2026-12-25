@@ -26,4 +26,7 @@ for target_root in "${CODEX_ROOT}" "${CLAUDE_ROOT}"; do
   cp "${CORE_ROOT}/LICENSE" "${target_root}/LICENSE"
 done
 
+# The Claude plugin directory reads the listing icon from .claude-plugin/icon.png.
+cp "${CORE_ROOT}/assets/logo.png" "${CLAUDE_ROOT}/.claude-plugin/icon.png"
+
 echo "Synced platform wrapper copies from the portable Vibooks plugin core."

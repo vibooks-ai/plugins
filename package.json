@@ -6,7 +6,7 @@
     "check": "npm run validate:agent-plugin && npm run check:public && npm test && npm run package:openai",
     "check:public": "bash scripts/check-public-plugin-content.sh",
     "package:openai": "bash scripts/build-openai-skills-package.sh",
-    "test": "node --test runtime/test-vibooks-mcp.mjs runtime/test-vibooks-local-api.mjs",
+    "test": "node --test tests/test-vibooks-mcp.mjs tests/test-vibooks-local-api.mjs",
     "validate:agent-plugin": "node scripts/validate-agent-plugin.mjs",
     "version:set": "node scripts/set-version.mjs"
   },

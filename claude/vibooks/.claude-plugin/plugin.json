@@ -8,6 +8,10 @@
     "url": "https://vibooks.ai/"
   },
   "homepage": "https://vibooks.ai/agents/",
+  "documentationUrl": "https://vibooks.ai/agents/",
+  "supportUrl": "https://vibooks.ai/support/",
+  "privacyPolicyUrl": "https://vibooks.ai/privacy/",
+  "termsOfServiceUrl": "https://vibooks.ai/terms/",
   "repository": "https://github.com/vibooks-ai/plugins",
   "license": "Apache-2.0",
   "keywords": [
@@ -25,13 +29,5 @@
   ],
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
-  "icon": "./assets/logo.png",
-  "network": {
-    "hosts": [
-      "vibooks.ai",
-      "downloads.vibooks.ai",
-      "127.0.0.1",
-      "localhost"
-    ]
-  }
+  "icon": "./.claude-plugin/icon.png"
 }

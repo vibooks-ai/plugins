@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
-import { encodeMessage, extractMessages, handleRequest } from "./vibooks-mcp.mjs";
+import { encodeMessage, extractMessages, handleRequest } from "../runtime/vibooks-mcp.mjs";
 
 test("lists Vibooks MCP tools", async () => {
   const response = await handleRequest({
@@ -52,7 +52,7 @@ test("negotiates a supported legacy MCP protocol version", async () => {
 test("serves tool discovery through the packaged stdio entrypoint", async () => {
   const pluginRoot = fileURLToPath(new URL("../", import.meta.url));
   const pluginData = await mkdtemp(join(tmpdir(), "vibooks-plugin-data-"));
-  const entrypoint = fileURLToPath(new URL("./vibooks-mcp.mjs", import.meta.url));
+  const entrypoint = fileURLToPath(new URL("../runtime/vibooks-mcp.mjs", import.meta.url));
   const child = spawn(process.execPath, [entrypoint], {
     env: {
       ...process.env,
@@ -92,6 +92,43 @@ test("serves tool discovery through the packaged stdio entrypoint", async () => 
   const exited = once(child, "exit");
   child.kill();
   await exited;
+});
+
+test("works from the plugin folder, not the folder it is started in", async () => {
+  const pluginRoot = fileURLToPath(new URL("../", import.meta.url));
+  const startedIn = await mkdtemp(join(tmpdir(), "vibooks-project-"));
+  const fakeCli = join(startedIn, "fake-vibooks-cli.mjs");
+  await writeFile(
+    fakeCli,
+    `#!/usr/bin/env node
+if (process.argv[2] === "--version") console.log("vibooks-cli 1.5.3");
+else console.log(JSON.stringify({ cwd: process.cwd() }));
+`,
+  );
+  await chmod(fakeCli, 0o755);
+  const child = spawn(process.execPath, [join(pluginRoot, "runtime", "vibooks-mcp.mjs")], {
+    cwd: startedIn,
+    env: { ...process.env, VIBOOKS_CLI: fakeCli, VIBOOKS_MCP_TRANSPORT: "cli" },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  try {
+    const responsePromise = readOneMessage(child);
+    child.stdin.write(
+      encodeMessage({
+        jsonrpc: "2.0",
+        id: 10,
+        method: "tools/call",
+        params: { name: "vibooks_readiness", arguments: {} },
+      }),
+    );
+    const response = await responsePromise;
+    const payload = JSON.parse(response.result.content[0].text);
+    assert.equal(await realpath(payload.stdout.cwd), await realpath(pluginRoot));
+  } finally {
+    const exited = once(child, "exit");
+    child.kill();
+    await exited;
+  }
 });
 
 test("runs readiness through configured vibooks-cli", async () => {
