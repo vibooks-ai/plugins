@@ -373,8 +373,13 @@ Rules:
      amend that period with the tax authority
 - App 1.6.9 and earlier have neither the task nor `:restore` (it answers
   `UNKNOWN_OPERATION`), and file such a return without a word. When a tax code
-  that entries name is missing there, file nothing, create no replacement and
-  ask the person to update Vibooks first. To find out: an adjustment of the
+  that entries name is missing there, file nothing in Vibooks and create no
+  replacement: App 1.6.10 can restore the code, so ask the person to update. If
+  1.6.10 is not available yet, tell them which return is wrong, which entries
+  and tax it leaves out, and its due date. If that date comes first, the person
+  sends the tax authority figures that they or their accountant have confirmed
+  from the entries, and the return in Vibooks stays a draft until the code is
+  restored. To find out: an adjustment of the
   draft return with an empty `code`, or a `tax_code_id` on invoices, bills or
   entries that `GET /v1/books/{book_id}/tax-codes` does not list (read every
   page). After a filing, tax left in the tax account for the filed period is a
