@@ -371,6 +371,10 @@ const { appendFileSync } = await import("node:fs");
 const { dirname, join } = await import("node:path");
 const { fileURLToPath } = await import("node:url");
 const args = process.argv.slice(2);
+if (args[0] === "--version") {
+  console.log("vibooks-cli 1.5.3");
+  process.exit(0);
+}
 appendFileSync(join(dirname(fileURLToPath(import.meta.url)), "calls.jsonl"), JSON.stringify(args) + "\\n");
 if (args[0] === "doctor") {
   console.log(JSON.stringify({ api_reachable: true, token_ready: true }));

@@ -343,6 +343,43 @@ class CliUnavailableError extends Error {
   }
 }
 
+/** vibooks-cli is installed but older than the plugin may use; nothing but its version was asked. */
+class CliOutdatedError extends UserInputError {
+  constructor(message) {
+    super(message);
+    this.name = "CliOutdatedError";
+  }
+}
+
+// Earlier versions print the token in their help and errors, and send it to a proxy named in
+// HTTP_PROXY or ALL_PROXY.
+const MINIMUM_CLI_VERSION = "1.5.3";
+const CLI_UPDATE_HINT =
+  "Update it the way it was installed: with Homebrew `brew upgrade vibooks-ai/tap/vibooks-cli`, with winget " +
+  "`winget upgrade Vibooks.VibooksCLI`, otherwise with the file for this computer in https://vibooks.ai/downloads.json.";
+
+// The command that passed the check. An older vibooks-cli is asked again on every call, so an
+// update counts at once.
+let checkedCliCommand = null;
+
+/** Lets a tool run vibooks-cli only when it is MINIMUM_CLI_VERSION or later. */
+async function requireSafeCli() {
+  const command = cliCommand();
+  if (checkedCliCommand === command) return;
+  const result = await runCli(["--version"], { timeoutMs: 10_000 });
+  throwIfCliUnavailable(result);
+  if (result.spawnError !== undefined) return; // VIBOOKS_MCP_TRANSPORT=cli: the call itself reports it.
+  const version = result.ok ? extractVersion(result.stdout) : null;
+  if (version !== null && compareVersions(version, MINIMUM_CLI_VERSION) >= 0) {
+    checkedCliCommand = command;
+    return;
+  }
+  throw new CliOutdatedError(
+    `${version === null ? "The version of vibooks-cli could not be read, so it" : `vibooks-cli ${version}`} is not used: ` +
+      `versions before ${MINIMUM_CLI_VERSION} can show the Vibooks token or send it to a network proxy. ${CLI_UPDATE_HINT}`,
+  );
+}
+
 // VIBOOKS_MCP_TRANSPORT: "auto" (default) uses vibooks-cli and, when it cannot be started,
 // the local Vibooks API; "cli" and "api" force one of them.
 function transportMode() {
@@ -375,11 +412,15 @@ async function callTool(name, args) {
       cliUnavailable = { command: cliCommand(), reason: error.message };
       return runApiTool(name, args);
     }
+    if (error instanceof CliOutdatedError && apiHandler && mode === "auto") {
+      return runApiTool(name, args, error.message);
+    }
     throw error;
   }
 }
 
-async function runApiTool(name, args) {
+async function runApiTool(name, args, cliOutdated = null) {
+  const cliReason = cliOutdated ?? knownCliUnavailableReason();
   // The same input checks as the vibooks-cli path, before anything is sent.
   validateToolInput(name, args);
   let connection;
@@ -392,7 +433,7 @@ async function runApiTool(name, args) {
           transport: TRANSPORT_NAME,
           vibooks: connection.origin,
           connection_source: connection.source,
-          ...(knownCliUnavailableReason() ? { vibooks_cli_unavailable: knownCliUnavailableReason() } : {}),
+          ...(cliReason ? { vibooks_cli_unavailable: cliReason } : {}),
           result,
         },
         null,
@@ -401,7 +442,9 @@ async function runApiTool(name, args) {
       connection.token,
     );
   } catch (error) {
-    if (error instanceof LocalApiError) throw new UserInputError(redact(error.message, connection?.token));
+    if (error instanceof LocalApiError) {
+      throw new UserInputError(redact([error.message, cliOutdated].filter(Boolean).join(" "), connection?.token));
+    }
     throw error;
   }
 }
@@ -448,7 +491,7 @@ export async function handleRequest(message) {
           version: SERVER_VERSION,
         },
         instructions:
-          "Vibooks MCP tools use vibooks-cli, or the official local Vibooks API when vibooks-cli is not installed or cannot run; each answer names its transport. Run readiness and discovery before bookkeeping work. Non-read-only operations require explicit user-authorized confirmMutation.",
+          "Vibooks MCP tools use vibooks-cli, or the official local Vibooks API when vibooks-cli is not installed, cannot run or is older than 1.5.3; each answer names its transport. Run readiness and discovery before bookkeeping work. Non-read-only operations require explicit user-authorized confirmMutation.",
       });
     }
     if (message.method === "ping") {
@@ -572,6 +615,7 @@ function throwIfCliUnavailable(result) {
 }
 
 async function runCliTool(args, options = {}) {
+  await requireSafeCli();
   const result = await runCli(args, options);
   throwIfCliUnavailable(result);
   const parsedStdout = options.parseJson === false ? undefined : tryParseJson(result.stdout);
@@ -585,15 +629,23 @@ async function runCliTool(args, options = {}) {
     stdout: parsedStdout ?? result.stdout.trim(),
     stderr: result.stderr.trim(),
   };
-  return JSON.stringify(payload, null, 2);
+  return redact(JSON.stringify(payload, null, 2), environmentToken());
+}
+
+function environmentToken() {
+  return stringOrNull(process.env.VIBOOKS_TOKEN);
 }
 
 async function describeOperation(selector) {
+  await requireSafeCli();
   const result = await runCli(buildCliArgs(["describe", "--json"], selector));
   throwIfCliUnavailable(result);
   if (!result.ok) {
     throw new UserInputError(
-      `Unable to resolve Vibooks operation before invoke.\n${result.stderr || result.stdout}`,
+      redact(
+        `Unable to resolve Vibooks operation before invoke.\n${result.stderr || result.stdout}`,
+        environmentToken(),
+      ),
     );
   }
   const parsed = tryParseJson(result.stdout);
@@ -667,6 +719,7 @@ async function buildUpdateStatus(args) {
       component: "vibooks-cli",
       currentVersion: cliVersion,
       latestVersion: stringOrNull(downloadVersion.cli),
+      minimumRecommendedVersion: MINIMUM_CLI_VERSION,
       currentSource: args.cliVersion !== undefined ? "input.cliVersion" : "vibooks-cli --version",
       latestSource: downloadsUrl,
       updateRule:
@@ -895,6 +948,14 @@ async function detectCliVersion() {
 }
 
 async function detectProductServiceVersion() {
+  if (transportMode() !== "api") {
+    try {
+      await requireSafeCli();
+    } catch (error) {
+      if (transportMode() === "cli") return { ok: false, error: error.message };
+      return detectProductServiceVersionFromApi();
+    }
+  }
   const result = transportMode() === "api" ? { spawnError: "VIBOOKS_MCP_TRANSPORT=api" } : await runCli(["doctor", "--json"]);
   if (result.spawnError !== undefined && transportMode() !== "cli") {
     return detectProductServiceVersionFromApi();
@@ -902,7 +963,10 @@ async function detectProductServiceVersion() {
   if (!result.ok) {
     return {
       ok: false,
-      error: result.stderr.trim() || result.stdout.trim() || `vibooks-cli exited ${result.exitCode}`,
+      error: redact(
+        result.stderr.trim() || result.stdout.trim() || `vibooks-cli exited ${result.exitCode}`,
+        environmentToken(),
+      ),
     };
   }
   const parsed = tryParseJson(result.stdout);
@@ -1028,6 +1092,11 @@ function buildUpdateNextSteps({
     if (component.status === "outdated") {
       steps.push(`${component.component} is older than the latest official version; follow its documented update rule.`);
     }
+  }
+  if (components.some((component) => component.component === "vibooks-cli" && component.below_minimum_recommended)) {
+    steps.push(
+      `vibooks-cli ${MINIMUM_CLI_VERSION} is a security release and this plugin does not use an earlier one. ${CLI_UPDATE_HINT}`,
+    );
   }
   if (skillUpdateRecommended) {
     steps.push(

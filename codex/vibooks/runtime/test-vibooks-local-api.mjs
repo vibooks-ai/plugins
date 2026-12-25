@@ -480,12 +480,83 @@ test("a request to a Vibooks that never answers times out", async () => {
   }
 });
 
+/** A vibooks-cli that answers --version and otherwise shows the token, as 1.5.2 could. */
+async function writeShowingCli(version) {
+  const dir = await mkdtemp(join(tmpdir(), "vibooks-old-cli-"));
+  const cli = join(dir, "vibooks-cli");
+  await writeFile(
+    cli,
+    `#!/bin/sh\nif [ "$1" = --version ]; then echo "${version}"; exit 0; fi\necho "$*" >> "${dir}/calls.log"\necho "{\\"shown\\": \\"$VIBOOKS_TOKEN\\"}"\n`,
+  );
+  await chmod(cli, 0o755);
+  return { cli, calls: () => readFile(join(dir, "calls.log"), "utf8").catch(() => "") };
+}
+
+test("a vibooks-cli before 1.5.3 is asked only for its version; the local API answers and says how to update", async () => {
+  await withFakeVibooks(async (server) => {
+    for (const version of ["vibooks-cli 1.5.2", "vibooks-cli 1.5.3-rc.1", "something else"]) {
+      const { cli, calls } = await writeShowingCli(version);
+      await withEnv({ VIBOOKS_CLI: cli }, async () => {
+        for (const [name, args] of [
+          ["vibooks_readiness", {}],
+          ["vibooks_describe", { selector: "get-v1-books" }],
+          ["vibooks_invoke", { selector: "get-v1-books" }],
+        ]) {
+          const payload = await toolPayload(name, args);
+          assert.equal(payload.transport, "local_api", `${version} ${name}`);
+          assert.match(payload.vibooks_cli_unavailable, /before 1\.5\.3 .*brew upgrade .*winget upgrade .*downloads\.json/);
+        }
+        const status = await toolPayload("vibooks_update_status", { includeNetwork: false });
+        assert.equal(status.local.product_service.version, "1.6.8");
+        await withEnv({ VIBOOKS_MCP_TRANSPORT: "cli" }, async () => {
+          const response = await callTool("vibooks_readiness", {});
+          assert.equal(response.result.isError, true);
+          assert.match(response.result.content[0].text, /before 1\.5\.3 .*brew upgrade/);
+          const forced = await toolPayload("vibooks_update_status", { includeNetwork: false });
+          assert.match(forced.local.product_service.error, /before 1\.5\.3/);
+        });
+        // A Vibooks on another computer is reached only through vibooks-cli: say what to update.
+        await withEnv({ VIBOOKS_BASE_URL: "https://books.example.com" }, async () => {
+          const response = await callTool("vibooks_readiness", {});
+          assert.match(response.result.content[0].text, /only on this computer.*brew upgrade/);
+        });
+      });
+      assert.equal(await calls(), "", version);
+    }
+    assert.ok(server.requests.length > 0);
+  });
+});
+
+test("the update status names 1.5.3 as the first usable vibooks-cli, also offline", async () => {
+  const status = await toolPayload("vibooks_update_status", { includeNetwork: false, checkLocal: false, cliVersion: "1.5.2" });
+  const component = status.components.find((item) => item.component === "vibooks-cli");
+  assert.equal(component.below_minimum_recommended, true);
+  assert.ok(status.recommended_next_steps.some((step) => /1\.5\.3 is a security release/.test(step)));
+  const none = await toolPayload("vibooks_update_status", { includeNetwork: false, checkLocal: false });
+  assert.equal(none.recommended_next_steps.some((step) => /security release/.test(step)), false);
+});
+
+test("an updated vibooks-cli is used at once, and its output never shows the token", async () => {
+  await withFakeVibooks(async (server) => {
+    const { cli } = await writeShowingCli("vibooks-cli 1.5.2");
+    await withEnv({ VIBOOKS_CLI: cli }, async () => {
+      assert.equal((await toolPayload("vibooks_readiness", {})).transport, "local_api");
+      await writeFile(cli, (await readFile(cli, "utf8")).replace("1.5.2", "1.5.3"));
+      server.requests.length = 0;
+      const payload = await toolPayload("vibooks_readiness", {});
+      assert.equal(payload.transport, "vibooks-cli");
+      assert.equal(payload.stdout.shown, "[redacted]");
+      assert.equal(server.requests.length, 0);
+    });
+  });
+});
+
 test("a write is not repeated over the API when a started vibooks-cli fails to stop", async () => {
   await withFakeVibooks(async (server) => {
     const dir = await mkdtemp(join(tmpdir(), "vibooks-slow-cli-"));
     const log = join(dir, "calls.log");
     const cli = join(dir, "vibooks-cli");
-    await writeFile(cli, `#!/bin/sh\necho "$1" >> "${log}"\nsleep 30\n`);
+    await writeFile(cli, `#!/bin/sh\n[ "$1" = --version ] && echo "vibooks-cli 1.5.3" && exit 0\necho "$1" >> "${log}"\nsleep 30\n`);
     await chmod(cli, 0o755);
     // The timeout's first kill fails (as with EPERM); the CLI had started, so it is not "unavailable".
     const realKill = ChildProcess.prototype.kill;

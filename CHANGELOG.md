@@ -4,6 +4,14 @@ All notable changes to the Vibooks Agent Plugin are documented here.
 
 ## [Unreleased]
 
+- Security: the MCP tools use `vibooks-cli` only from version 1.5.3. Earlier versions can show the Vibooks token or send it to a network proxy. With an earlier version the tools call the local Vibooks API themselves and say how to update; without `vibooks-cli` nothing changes. A Vibooks server on another computer needs `vibooks-cli` 1.5.3.
+- Security: the token never appears in an answer that comes from `vibooks-cli`, whatever the command prints.
+- `vibooks_update_status` names `vibooks-cli` 1.5.3 as the first version to use.
+- Bundles the Vibooks skill 1.6.9 for App 1.6.10:
+  - Direct requests with `curl` never go through a proxy and never carry the token in the command's arguments. The skill no longer tells the agent to run `vibooks-cli auth export-session`.
+  - Restoring a deleted tax code, and deactivating a tax code instead of deleting it.
+  - App 1.6.10 refuses an empty record id; the amounts of a settlement change only their own line.
+
 ## [0.8.11] - 2026-12-24
 
 - Bundles the Vibooks skill 1.6.8 for App 1.6.9:

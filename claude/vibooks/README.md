@@ -27,9 +27,11 @@ In Claude Code:
 ## Requirements
 
 - The Vibooks desktop app or headless package, from https://vibooks.ai/.
-- `vibooks-cli` is recommended, not required. The plugin's MCP tools use it
-  when it is installed and runs, and otherwise call the Vibooks app's local API
-  themselves.
+- `vibooks-cli` 1.5.3 or later is recommended, not required. The plugin's MCP
+  tools use it when it is installed and runs, and otherwise call the Vibooks
+  app's local API themselves. An earlier `vibooks-cli` can show the Vibooks
+  token or send it to a network proxy, so the plugin does not use it and says
+  how to update it.
 - Node.js 18 or later for the local MCP server.
 
 The local MCP server works in Claude Code and in Cowork sessions that run on
@@ -55,8 +57,10 @@ run Vibooks workflows with its own tools.
   (`127.0.0.1`), or a Vibooks server the user set with `VIBOOKS_BASE_URL`. The
   CLI applies the user's saved Vibooks token, and the MCP server refuses
   authorization headers in tool input.
-- When `vibooks-cli` is not installed or cannot start (for example Windows
-  Smart App Control blocks it), each tool calls the Vibooks API itself instead.
+- Before the first use, the MCP server runs `vibooks-cli --version`. When
+  `vibooks-cli` is older than 1.5.3, is not installed or cannot start (for
+  example Windows Smart App Control blocks it), each tool calls the Vibooks API
+  itself instead, without an HTTP proxy.
   It reads `VIBOOKS_BASE_URL` and `VIBOOKS_TOKEN` from the environment, or else
   from the `vibooks-agent.env` file the Vibooks app saves for agents
   (`${XDG_CONFIG_HOME:-~/.config}/vibooks/`, `%APPDATA%\vibooks\` on Windows),
@@ -90,7 +94,8 @@ run Vibooks workflows with its own tools.
 - **Direct API fallback.** When `vibooks-cli` cannot run, the skills have Claude
   call the Vibooks API with `curl`, loading the token from the user's saved
   `vibooks-agent.env` file inside each command and sending it only to the
-  `VIBOOKS_BASE_URL` in that file. The token is never shown.
+  `VIBOOKS_BASE_URL` in that file, never through a proxy. The token is never
+  shown and never part of a command's arguments.
 - **Update check cache.** The skills keep the last update check in
   `${XDG_CONFIG_HOME:-~/.config}/vibooks/update-check.json`
   (`%APPDATA%/vibooks/update-check.json` on Windows).
