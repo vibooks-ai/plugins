@@ -4,6 +4,9 @@ All notable changes to the Vibooks Agent Plugin are documented here.
 
 ## [Unreleased]
 
+- The Claude plugin folder follows the Claude plugin directory's checks: test files are outside the plugin, the manifest has no `network` field and names the documentation, support, privacy and terms pages, and the icon is at `.claude-plugin/icon.png`.
+- The MCP server always works from its own plugin folder, whatever folder the client starts it in.
+
 ## [0.8.12] - 2026-12-25
 
 - Security: the MCP tools use `vibooks-cli` only from version 1.5.3. Earlier versions can show the Vibooks token or send it to a network proxy. With an earlier version the tools call the local Vibooks API themselves and say how to update; without `vibooks-cli` nothing changes. A Vibooks server on another computer needs `vibooks-cli` 1.5.3.

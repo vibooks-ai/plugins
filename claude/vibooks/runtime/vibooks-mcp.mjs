@@ -1381,5 +1381,8 @@ async function readInstalledPluginVersion() {
 
 const entrypoint = process.argv[1] ? pathToFileURL(process.argv[1]).href : "";
 if (import.meta.url === entrypoint) {
+  // Not every client can set a working directory. Leave the user's project folder, where Windows
+  // would find a planted vibooks-cli before the installed one.
+  process.chdir(PLUGIN_ROOT);
   await runStdioServer();
 }

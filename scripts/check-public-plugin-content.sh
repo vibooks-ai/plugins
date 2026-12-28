@@ -41,6 +41,7 @@ SCAN_ROOTS=(
   "scripts"
   "skills"
   "submission"
+  "tests"
 )
 PUBLIC_DOC_ROOTS=(
   "AGENTS.md"
@@ -188,17 +189,33 @@ for wrapper_root in "${CODEX_ROOT}" "${CLAUDE_ROOT}"; do
   done
 done
 
-if [[ "$(jq -r '.icon // empty' "${CLAUDE_ROOT}/.claude-plugin/plugin.json")" != "./assets/logo.png" ]]; then
-  echo "Claude plugin manifest must set icon to ./assets/logo.png (the Claude directory listing icon is fixed at first submission)." >&2
+if [[ "$(jq -r '.icon // empty' "${CLAUDE_ROOT}/.claude-plugin/plugin.json")" != "./.claude-plugin/icon.png" ]] ||
+   ! cmp -s "${PLUGIN_ROOT}/assets/logo.png" "${CLAUDE_ROOT}/.claude-plugin/icon.png"; then
+  echo "Claude plugin manifest must set icon to ./.claude-plugin/icon.png, a copy of assets/logo.png (the Claude directory listing icon is fixed at first submission)." >&2
+  echo "Run scripts/sync-codex-wrapper.sh after changing the logo." >&2
   exit 1
 fi
-node "${SCRIPT_DIR}/check-png-dimensions.mjs" "${CLAUDE_ROOT}/assets/logo.png" 512 512 >/dev/null
+
+# The Claude plugin directory refuses these, although `claude plugin validate` accepts them.
+if [[ -n "$(find "${PLUGIN_ROOT}/runtime" "${CLAUDE_ROOT}" -name 'test-*')" ]]; then
+  echo "Test files belong in tests/, not in runtime/ or the Claude plugin folder." >&2
+  exit 1
+fi
+if ! jq -e 'has("network") | not' "${CLAUDE_ROOT}/.claude-plugin/plugin.json" >/dev/null; then
+  echo "Claude plugin manifest must not have a network field." >&2
+  exit 1
+fi
+if ! jq -e '[.mcpServers[] | has("cwd")] | any | not' "${CLAUDE_ROOT}/.mcp.json" >/dev/null; then
+  echo "Claude MCP servers must not set cwd; the server changes to its plugin folder itself." >&2
+  exit 1
+fi
+node "${SCRIPT_DIR}/check-png-dimensions.mjs" "${CLAUDE_ROOT}/.claude-plugin/icon.png" 512 512 >/dev/null
 if ! node -e '
   const png = require("node:fs").readFileSync(process.argv[1]);
   const width = png.readUInt32BE(16);
   const height = png.readUInt32BE(20);
   process.exit(width === height && width <= 2048 && png.length < 2 * 1024 * 1024 ? 0 : 1);
-' "${CLAUDE_ROOT}/assets/logo.png"; then
+' "${CLAUDE_ROOT}/.claude-plugin/icon.png"; then
   echo "Claude plugin icon must be a square PNG of 512 to 2048 px and under 2 MB." >&2
   exit 1
 fi

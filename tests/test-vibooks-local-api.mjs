@@ -7,8 +7,8 @@ import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { handleRequest } from "./vibooks-mcp.mjs";
-import { apiRequest, loopbackOrigin, minorUnits, operationAlias, parseEnvFile } from "./vibooks-local-api.mjs";
+import { handleRequest } from "../runtime/vibooks-mcp.mjs";
+import { apiRequest, loopbackOrigin, minorUnits, operationAlias, parseEnvFile } from "../runtime/vibooks-local-api.mjs";
 import { ChildProcess, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -390,7 +390,7 @@ test("the token never goes through an HTTP proxy, even with Node's environment p
   const proxyUrl = `http://127.0.0.1:${proxy.address().port}`;
   try {
     await withFakeVibooks(async (server) => {
-      const moduleUrl = new URL("./vibooks-local-api.mjs", import.meta.url).href;
+      const moduleUrl = new URL("../runtime/vibooks-local-api.mjs", import.meta.url).href;
       const script = `const { apiRequest } = await import(${JSON.stringify(moduleUrl)});
 const r = await apiRequest({ origin: ${JSON.stringify(server.origin)}, token: ${JSON.stringify(TOKEN)} }, "GET", "/api/settings/tokens/current");
 process.stdout.write(String(r.status));`;
